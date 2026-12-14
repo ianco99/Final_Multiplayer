@@ -25,7 +25,7 @@ Composition root `MatchmakerApp`; data in `Data/` next to the exe (`--data` to u
 
 | PDF deliverable | Executable |
 |---|---|
-| Authoritative UDP / Steam | the Unity dedicated server build (`Builds/AuthoritativeServer`), transport from `--transport` |
+| Authoritative UDP / Steam | the Unity dedicated server build (`Builds/Matchmaker/Servers/AuthoritativeServer`), transport from `--transport` |
 | Non-authoritative UDP | `RelayServer.Udp.exe` |
 | Non-authoritative Steam | `RelayServer.Steam.exe` |
 

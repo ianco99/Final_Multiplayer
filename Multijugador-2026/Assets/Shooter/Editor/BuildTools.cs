@@ -1,15 +1,29 @@
 using System;
+using System.Diagnostics;
 using System.IO;
+using System.Threading.Tasks;
 using NetBanana;
 using UnityEditor;
 using UnityEditor.Build.Reporting;
 using UnityEngine;
+using Debug = UnityEngine.Debug;
 
 namespace Shooter.Editor
 {
     public static class BuildTools
     {
         private const string BUILDS_FOLDER_NAME = "Builds";
+        private const string MATCHMAKER_FOLDER_NAME = "Matchmaker";
+        private const string MATCHMAKER_SERVERS_FOLDER_NAME = "Servers";
+        private const string RELAY_UDP_FOLDER_NAME = "RelayServerUdp";
+        private const string RELAY_STEAM_FOLDER_NAME = "RelayServerSteam";
+        private const string MATCHMAKER_PROJECT_PATH = "Matchmaker/Matchmaker/Matchmaker.csproj";
+        private const string RELAY_UDP_PROJECT_PATH = "RelayServer/RelayServer.Udp/RelayServer.Udp.csproj";
+        private const string RELAY_STEAM_PROJECT_PATH = "RelayServer/RelayServer.Steam/RelayServer.Steam.csproj";
+        private const string BASE_DLL_PLUGIN_PATH = "Assets/Plugins/BaseDLL.dll";
+        private const string DOTNET_EXECUTABLE = "dotnet";
+        private const string PUBLISH_ARGUMENTS_FORMAT = "publish \"{0}\" -c Release -r win-x64 --self-contained true -o \"{1}\" --nologo -v q";
+        private const string PUBLISH_PROGRESS_TITLE = "Publishing matchmaker and relays";
         private const string SERVER_FOLDER_NAME = "AuthoritativeServer";
         private const string SERVER_EXE_NAME = "AuthoritativeServer.exe";
         private const string CLIENT_EXE_NAME = "NetBananaArena.exe";
@@ -24,6 +38,9 @@ namespace Shooter.Editor
 
         private static string ProjectRoot => Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
         private static string BuildsFolder => Path.Combine(ProjectRoot, BUILDS_FOLDER_NAME);
+        private static string RepositoryRoot => Path.GetFullPath(Path.Combine(ProjectRoot, ".."));
+        private static string MatchmakerFolder => Path.Combine(BuildsFolder, MATCHMAKER_FOLDER_NAME);
+        private static string MatchmakerServersFolder => Path.Combine(MatchmakerFolder, MATCHMAKER_SERVERS_FOLDER_NAME);
 
         [MenuItem("Shooter/Build/Authoritative Server", false, 100)]
         public static void BuildServerMenu()
@@ -56,12 +73,77 @@ namespace Shooter.Editor
 
         private static bool BuildAll()
         {
-            return BuildServer() && BuildClient(NetworkAuthorityMode.ServerAuthoritative) && BuildClient(NetworkAuthorityMode.ClientAuthoritative);
+            return PublishMatchmakerAndRelays() && BuildServer() && BuildClient(NetworkAuthorityMode.ServerAuthoritative) && BuildClient(NetworkAuthorityMode.ClientAuthoritative);
+        }
+
+        private static bool PublishMatchmakerAndRelays()
+        {
+            byte[] pluginBytesBeforePublish = File.ReadAllBytes(BASE_DLL_PLUGIN_PATH);
+            bool isEverythingPublished = PublishConsoleApp("Matchmaker", MATCHMAKER_PROJECT_PATH, MatchmakerFolder)
+                && PublishConsoleApp("Relay server (UDP)", RELAY_UDP_PROJECT_PATH, Path.Combine(MatchmakerServersFolder, RELAY_UDP_FOLDER_NAME))
+                && PublishConsoleApp("Relay server (Steam)", RELAY_STEAM_PROJECT_PATH, Path.Combine(MatchmakerServersFolder, RELAY_STEAM_FOLDER_NAME));
+
+            if (!isEverythingPublished)
+                return false;
+
+            if (HaveSameBytes(pluginBytesBeforePublish, File.ReadAllBytes(BASE_DLL_PLUGIN_PATH)))
+                return true;
+
+            AssetDatabase.ImportAsset(BASE_DLL_PLUGIN_PATH);
+            Debug.LogError($"[Build] {BASE_DLL_PLUGIN_PATH} was rebuilt from newer source while publishing the matchmaker and relays. Let Unity finish importing it, then build again so the servers and the clients use the same library");
+            return false;
+        }
+
+        private static bool PublishConsoleApp(string label, string projectPath, string outputFolder)
+        {
+            ProcessStartInfo startInfo = new ProcessStartInfo(DOTNET_EXECUTABLE, string.Format(PUBLISH_ARGUMENTS_FORMAT, Path.Combine(RepositoryRoot, projectPath), outputFolder));
+            startInfo.UseShellExecute = false;
+            startInfo.CreateNoWindow = true;
+            startInfo.RedirectStandardOutput = true;
+            startInfo.RedirectStandardError = true;
+            EditorUtility.DisplayProgressBar(PUBLISH_PROGRESS_TITLE, label, 0f);
+
+            try
+            {
+                using (Process publishProcess = Process.Start(startInfo))
+                {
+                    Task<string> errorOutputReading = publishProcess.StandardError.ReadToEndAsync();
+                    string standardOutput = publishProcess.StandardOutput.ReadToEnd();
+                    publishProcess.WaitForExit();
+
+                    if (publishProcess.ExitCode != SUCCESS_EXIT_CODE)
+                    {
+                        Debug.LogError($"[Build] {label} publish failed with exit code {publishProcess.ExitCode}\n{standardOutput}{errorOutputReading.Result}");
+                        return false;
+                    }
+                }
+            }
+            finally
+            {
+                EditorUtility.ClearProgressBar();
+            }
+
+            Debug.Log($"[Build] {label} published -> {outputFolder}");
+            return true;
+        }
+
+        private static bool HaveSameBytes(byte[] firstBytes, byte[] secondBytes)
+        {
+            if (firstBytes.Length != secondBytes.Length)
+                return false;
+
+            for (int i = 0; i < firstBytes.Length; i++)
+            {
+                if (firstBytes[i] != secondBytes[i])
+                    return false;
+            }
+
+            return true;
         }
 
         private static bool BuildServer()
         {
-            string outputFolder = Path.Combine(BuildsFolder, SERVER_FOLDER_NAME);
+            string outputFolder = Path.Combine(MatchmakerServersFolder, SERVER_FOLDER_NAME);
             BuildPlayerOptions options = new BuildPlayerOptions();
             options.scenes = new string[] { SceneBuilder.ARENA_SCENE_PATH };
             options.locationPathName = Path.Combine(outputFolder, SERVER_EXE_NAME);
