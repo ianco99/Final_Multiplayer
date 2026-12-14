@@ -14,7 +14,7 @@ namespace NetBanana.Sync
         public RPCTarget Target => target;
         public PacketMetadata Metadata => metadata;
 
-        public RPCAttribute(uint id, RPCTarget target, PacketMetadata metadata = PacketMetadata.Important)
+        public RPCAttribute(uint id, RPCTarget target, PacketMetadata metadata = PacketMetadata.ImportantSortable)
         {
             this.id = id;
             this.target = target;

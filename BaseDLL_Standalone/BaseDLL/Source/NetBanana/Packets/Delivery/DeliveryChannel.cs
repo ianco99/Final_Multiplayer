@@ -59,6 +59,17 @@ namespace NetBanana.Packets.Delivery
             pendingByKey.Remove((stream, packetID));
         }
 
+        public uint FirstMissingPacketID(DeliveryStream stream)
+        {
+            if (stream == DeliveryStream.Important)
+                return importantWindow.NextExpectedID;
+
+            if (stream == DeliveryStream.ImportantSortable)
+                return nextImportantSortableID;
+
+            return 0;
+        }
+
         public void CollectResends(float now, float resendInterval, List<byte[]> resends)
         {
             pendingKeysBuffer.Clear();
@@ -97,7 +108,7 @@ namespace NetBanana.Packets.Delivery
 
             if (stream == DeliveryStream.Simple)
             {
-                if (tier == DeliveryTier.Sortable && !packet.PacketType.IsPrimitive && !IsNewestSortable(packet))
+                if (tier == DeliveryTier.Sortable && !packet.PacketType.IsSyncMessage && !IsNewestSortable(packet))
                     return false;
 
                 readyToExecute.Add(packet);

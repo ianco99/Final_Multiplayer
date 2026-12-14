@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using ianco99.ToolBox.Services;
+using NetBanana.RPC;
 
 namespace NetBanana.Sync
 {
@@ -7,35 +8,40 @@ namespace NetBanana.Sync
     {
         public bool IsPersistance => false;
 
-        private readonly Queue<ReplicationMessage> receivedMessages;
+        private readonly Queue<InboxEntry> receivedEntries;
 
-        public int Count => receivedMessages.Count;
+        public int Count => receivedEntries.Count;
 
         public ReplicationInbox()
         {
-            receivedMessages = new Queue<ReplicationMessage>();
+            receivedEntries = new Queue<InboxEntry>();
         }
 
         public void Enqueue(ReplicationMessage message)
         {
-            receivedMessages.Enqueue(message);
+            receivedEntries.Enqueue(new InboxEntry(message));
         }
 
-        public bool TryDequeue(out ReplicationMessage message)
+        public void Enqueue(RPCCall call)
         {
-            if (receivedMessages.Count == 0)
+            receivedEntries.Enqueue(new InboxEntry(call));
+        }
+
+        public bool TryDequeue(out InboxEntry entry)
+        {
+            if (receivedEntries.Count == 0)
             {
-                message = null;
+                entry = default;
                 return false;
             }
 
-            message = receivedMessages.Dequeue();
+            entry = receivedEntries.Dequeue();
             return true;
         }
 
         public void Clear()
         {
-            receivedMessages.Clear();
+            receivedEntries.Clear();
         }
     }
 }

@@ -77,7 +77,7 @@ namespace NetBanana.Factory
                     throw new UnknownNetworkTypeException($"[NetworkObject({attribute.TypeID})] is used by {existingType.Name} and {types[i].Name}");
 
                 NetFieldsCache.Validate(types[i]);
-                RPCMapper.RegisterType(types[i]);
+                RPCMapper.PatchRPCs(types[i]);
                 typeByTypeID.Add(attribute.TypeID, types[i]);
                 typeIDByType.Add(types[i], attribute.TypeID);
 
@@ -89,7 +89,7 @@ namespace NetBanana.Factory
         public uint RegisterStaticModel(object model)
         {
             NetFieldsCache.Validate(model.GetType());
-            RPCMapper.RegisterType(model.GetType());
+            RPCMapper.PatchRPCs(model.GetType());
             uint rootID = SnapshotTaker.RegisterStaticRoot(model);
             modelByNetworkID.Add(rootID, model);
             networkIDByModel.Add(model, rootID);
@@ -100,7 +100,7 @@ namespace NetBanana.Factory
         public void RegisterOwnedModel(uint rootID, object model, int ownerClientID, bool isOwnerOnly)
         {
             NetFieldsCache.Validate(model.GetType());
-            RPCMapper.RegisterType(model.GetType());
+            RPCMapper.PatchRPCs(model.GetType());
             SnapshotTaker.RegisterRoot(rootID, model, isOwnerOnly);
             modelByNetworkID[rootID] = model;
             networkIDByModel[model] = rootID;

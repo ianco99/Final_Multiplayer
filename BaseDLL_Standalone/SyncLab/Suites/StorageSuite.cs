@@ -22,7 +22,7 @@ namespace SyncLab.Suites
             if (File.Exists(databasePath))
                 File.Delete(databasePath);
 
-            NetworkDatabase database = new NetworkDatabase(databasePath);
+            NetSystemDatabase database = new NetSystemDatabase(databasePath);
             database.SeedBannedTermsIfEmpty(new string[] { "badword", " ", "idiota" });
             database.SeedBannedTermsIfEmpty(new string[] { "ignored because the table is not empty" });
             List<string> terms = database.LoadBannedTerms();
@@ -31,7 +31,7 @@ namespace SyncLab.Suites
             BanRegistry banRegistry = new BanRegistry();
             banRegistry.UseDatabase(database);
             banRegistry.Ban(BANNED_NAME, "test");
-            NetworkDatabase otherProcessView = new NetworkDatabase(databasePath);
+            NetSystemDatabase otherProcessView = new NetSystemDatabase(databasePath);
             report.Check(Name, "a ban is visible through another connection, case-insensitive", otherProcessView.IsBanned("mallory") && !otherProcessView.IsBanned("Alice"), "ban not stored");
 
             List<ReplayRecord> records = new List<ReplayRecord>();

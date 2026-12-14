@@ -26,59 +26,40 @@ namespace NetBanana.RPC
         private SnapshotTaker SnapshotTaker => ServiceProvider.Instance.GetService<SnapshotTaker>();
         private PeerRegistry PeerRegistry => ServiceProvider.Instance.GetService<PeerRegistry>();
         private PacketSender PacketSender => ServiceProvider.Instance.GetService<PacketSender>();
-        private NetFieldsCache NetFieldsCache => ServiceProvider.Instance.GetService<NetFieldsCache>();
+        private NetMethodsCache NetMethodsCache => ServiceProvider.Instance.GetService<NetMethodsCache>();
         private ReplayRecorder ReplayRecorder => ServiceProvider.Instance.GetService<ReplayRecorder>();
 
-        private static readonly HashSet<MethodBase> patchedMethods = new HashSet<MethodBase>();
         private static Harmony harmony;
 
-        private readonly Dictionary<MethodBase, RPCDescriptor> descriptorByMethod;
-        private readonly Dictionary<(Type type, uint rpcID), RPCDescriptor> descriptorByTypeAndID;
-        private readonly HashSet<Type> registeredTypes;
-        private readonly Dictionary<(uint rootID, uint rpcID), uint> nextCallIDByRootAndRPC;
-        private readonly Dictionary<(int authorClientID, uint rootID, uint rpcID), uint> lastSortableCallIDByKey;
-        private readonly RPCInvocationAssembler assembler;
-        private readonly List<ReplicationMessage> outgoingMessagesBuffer;
+        private readonly Dictionary<(int callerClientID, uint rootID, uint rpcID), uint> lastSortableCallIDByKey;
+        private readonly List<(int callerClientID, uint rootID, uint rpcID)> forgottenKeysBuffer;
         private readonly List<Peer> audienceBuffer;
+        private uint nextCallID;
         private InvocationToken pendingToken;
         private bool hasPendingToken;
 
         public RPCMapper()
         {
-            descriptorByMethod = new Dictionary<MethodBase, RPCDescriptor>();
-            descriptorByTypeAndID = new Dictionary<(Type type, uint rpcID), RPCDescriptor>();
-            registeredTypes = new HashSet<Type>();
-            nextCallIDByRootAndRPC = new Dictionary<(uint rootID, uint rpcID), uint>();
-            lastSortableCallIDByKey = new Dictionary<(int authorClientID, uint rootID, uint rpcID), uint>();
-            assembler = new RPCInvocationAssembler();
-            outgoingMessagesBuffer = new List<ReplicationMessage>();
+            lastSortableCallIDByKey = new Dictionary<(int callerClientID, uint rootID, uint rpcID), uint>();
+            forgottenKeysBuffer = new List<(int callerClientID, uint rootID, uint rpcID)>();
             audienceBuffer = new List<Peer>();
+            nextCallID = 0;
 
             if (harmony == null)
                 harmony = new Harmony(HARMONY_ID);
         }
 
-        public void RegisterType(Type type)
+        public void PatchRPCs(Type rootType)
         {
-            if (!registeredTypes.Add(type))
-                return;
+            IReadOnlyList<RPCData> rpcs = NetMethodsCache.GetRPCs(rootType);
 
-            Type currentType = type;
-
-            while (currentType != null && currentType != typeof(object))
+            for (int i = 0; i < rpcs.Count; i++)
             {
-                MethodInfo[] methods = currentType.GetMethods(BindingFlags.Public | BindingFlags.NonPublic |
-                    BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly);
+                if (IsPatched(rpcs[i].Method))
+                    continue;
 
-                for (int i = 0; i < methods.Length; i++)
-                {
-                    RPCAttribute attribute = methods[i].GetCustomAttribute<RPCAttribute>();
-
-                    if (attribute != null)
-                        RegisterMethod(type, methods[i], attribute);
-                }
-
-                currentType = currentType.BaseType;
+                HarmonyMethod prefix = new HarmonyMethod(typeof(RPCHarmonyPatch).GetMethod(nameof(RPCHarmonyPatch.Prefix)));
+                harmony.Patch(rpcs[i].Method, prefix: prefix);
             }
         }
 
@@ -90,15 +71,15 @@ namespace NetBanana.RPC
                 hasPendingToken = false;
 
                 if (token.shouldMirror)
-                    SendCall(token.rootID, token.descriptor, arguments, true);
+                    SendCall(token.rootID, token.rpc, arguments, RPCCallKind.Mirror);
 
                 return true;
             }
 
-            if (!descriptorByMethod.TryGetValue(method, out RPCDescriptor descriptor))
+            if (!NetworkService.IsRunning || !NetworkFactory.TryGetNetworkID(instance, out uint rootID))
                 return true;
 
-            if (!NetworkService.IsRunning || !NetworkFactory.TryGetNetworkID(instance, out uint rootID))
+            if (!NetMethodsCache.TryGetRPC(instance.GetType(), method, out RPCData rpc))
                 return true;
 
             PeerRole localRole = NetworkAuthority.LocalRole;
@@ -108,144 +89,84 @@ namespace NetBanana.RPC
 
             if (NetworkAuthority.IsLocalAuthority(rootID))
             {
-                if (descriptor.Target == RPCTarget.Everyone)
-                    SendCall(rootID, descriptor, arguments, true);
+                if (rpc.Target == RPCTarget.Everyone)
+                    SendCall(rootID, rpc, arguments, RPCCallKind.Mirror);
 
                 return true;
             }
 
-            if (localRole == PeerRole.Spectator && descriptor.Method.DeclaringType != typeof(NetworkChat))
+            if (localRole == PeerRole.Spectator && rpc.Method.DeclaringType != typeof(NetworkChat))
                 return false;
 
-            SendCall(rootID, descriptor, arguments, false);
+            SendCall(rootID, rpc, arguments, RPCCallKind.Request);
             return false;
         }
 
-        public void OnReplicationReceived(ReplicationMessage message, float now)
+        public void OnCallReceived(RPCCall call)
         {
-            if (!assembler.TryAdd(message, now, out RPCInvocationAssembler.PendingCall call))
-                return;
-
             Dispatch(call);
-        }
-
-        public void Tick(float now)
-        {
-            assembler.Expire(now, NetworkService.Settings.SimpleRPCSeconds);
         }
 
         public void ForgetClient(int clientID)
         {
-            assembler.ForgetAuthor(clientID);
+            forgottenKeysBuffer.Clear();
+
+            foreach ((int callerClientID, uint rootID, uint rpcID) key in lastSortableCallIDByKey.Keys)
+            {
+                if (key.callerClientID == clientID)
+                    forgottenKeysBuffer.Add(key);
+            }
+
+            for (int i = 0; i < forgottenKeysBuffer.Count; i++)
+            {
+                lastSortableCallIDByKey.Remove(forgottenKeysBuffer[i]);
+            }
         }
 
-        private void RegisterMethod(Type type, MethodInfo method, RPCAttribute attribute)
+        private static bool IsPatched(MethodBase method)
         {
-            ValidateMethod(type, method, attribute);
+            Patches patches = Harmony.GetPatchInfo(method);
 
-            ParameterInfo[] parameters = method.GetParameters();
-            Type[] parameterTypes = new Type[parameters.Length];
+            if (patches == null)
+                return false;
 
-            for (int i = 0; i < parameters.Length; i++)
+            foreach (string owner in patches.Owners)
             {
-                parameterTypes[i] = parameters[i].ParameterType;
+                if (owner == HARMONY_ID)
+                    return true;
             }
 
-            RPCDescriptor descriptor = new RPCDescriptor(method, attribute.ID, attribute.Target, attribute.Metadata, parameterTypes);
-
-            if (descriptorByTypeAndID.TryGetValue((type, attribute.ID), out RPCDescriptor existing) && existing.Method != method)
-                throw new DuplicateRPCIDException($"[RPC({attribute.ID})] is used by {existing.Method.DeclaringType.Name}.{existing.Method.Name} and {method.DeclaringType.Name}.{method.Name}");
-
-            descriptorByTypeAndID[(type, attribute.ID)] = descriptor;
-            descriptorByMethod[method] = descriptor;
-
-            if (!patchedMethods.Add(method))
-                return;
-
-            HarmonyMethod prefix = new HarmonyMethod(typeof(RPCHarmonyPatch).GetMethod(nameof(RPCHarmonyPatch.Prefix)));
-            harmony.Patch(method, prefix: prefix);
+            return false;
         }
 
-        private void ValidateMethod(Type type, MethodInfo method, RPCAttribute attribute)
+        private void SendCall(uint rootID, RPCData rpc, object[] arguments, RPCCallKind kind)
         {
-            string methodName = $"{method.DeclaringType.Name}.{method.Name}";
+            uint callID = nextCallID;
+            nextCallID++;
 
-            if (method.IsStatic)
-                throw new UnsupportedRPCSignatureException($"{methodName} is static; RPCs must be instance methods of a network root");
+            bool isEncrypted = (rpc.Metadata & PacketMetadata.Encrypted) != 0;
+            PacketMetadata callMetadata = NetworkPacket.MetadataOf(rpc.Tier, isEncrypted);
+            RPCCall call = new RPCCall(rootID, rpc.ID, callID, NetworkAuthority.LocalClientID, kind, arguments, rpc.ParameterTypes, callMetadata);
 
-            if (method.ReturnType != typeof(void))
-                throw new UnsupportedRPCSignatureException($"{methodName} must return void");
+            CollectCallAudience(rootID, kind, audienceBuffer);
 
-            if (method.IsGenericMethod || method.DeclaringType.IsGenericType)
-                throw new UnsupportedRPCSignatureException($"{methodName} cannot be generic");
-
-            if ((attribute.Metadata & PacketMetadata.Acknowledge) != 0)
-                throw new UnsupportedRPCSignatureException($"{methodName} cannot use the Acknowledge flag");
-
-            if ((method.MethodImplementationFlags & MethodImplAttributes.NoInlining) == 0)
-                throw new RPCMethodInlinableException($"{methodName} needs [MethodImpl(MethodImplOptions.NoInlining)] so Harmony can patch every call");
-
-            ParameterInfo[] parameters = method.GetParameters();
-
-            for (int i = 0; i < parameters.Length; i++)
+            for (int i = 0; i < audienceBuffer.Count; i++)
             {
-                Type parameterType = parameters[i].ParameterType;
-
-                if (parameterType.IsByRef || parameters[i].IsOut)
-                    throw new UnsupportedRPCSignatureException($"{methodName} parameter {parameters[i].Name} is ref/out/in");
-
-                if (parameterType.GetCustomAttribute<NetworkObjectAttribute>() != null)
-                    throw new UnsupportedRPCSignatureException($"{methodName} parameter {parameters[i].Name} is a network object; pass its network id");
-
-                NetFieldsCache.Validate(parameterType);
+                PacketSender.SendRPC(audienceBuffer[i], call);
             }
+
+            if (kind == RPCCallKind.Mirror)
+                ReplayRecorder.RecordCall(call, NetworkService.Now);
         }
 
-        private void SendCall(uint rootID, RPCDescriptor descriptor, object[] arguments, bool isMirror)
-        {
-            (uint rootID, uint rpcID) callKey = (rootID, descriptor.ID);
-            nextCallIDByRootAndRPC.TryGetValue(callKey, out uint callID);
-            nextCallIDByRootAndRPC[callKey] = callID + 1;
-
-            bool isEncrypted = (descriptor.Metadata & PacketMetadata.Encrypted) != 0;
-            DeliveryTier tier = descriptor.Tier;
-            DeliveryTier messageTier = tier == DeliveryTier.Critical ? DeliveryTier.Critical : (descriptor.IsImportant ? DeliveryTier.ImportantSortable : DeliveryTier.Simple);
-            PacketMetadata messageMetadata = NetworkPacket.MetadataOf(messageTier, isEncrypted);
-
-            outgoingMessagesBuffer.Clear();
-
-            for (int i = 0; i < arguments.Length; i++)
-            {
-                uint[] argumentPrefix = new uint[] { rootID, SyncPath.RPC_SEGMENT, descriptor.ID, callID, (uint)i };
-                SnapshotTaker.RootSnapshot.CollectValue(argumentPrefix, arguments[i], descriptor.ParameterTypes[i], messageMetadata, outgoingMessagesBuffer);
-            }
-
-            uint[] markerPath = new uint[] { rootID, SyncPath.RPC_SEGMENT, descriptor.ID, callID };
-            outgoingMessagesBuffer.Add(new ReplicationMessage(markerPath, outgoingMessagesBuffer.Count, typeof(int), messageMetadata, 0));
-
-            CollectCallAudience(rootID, isMirror, audienceBuffer);
-            int authorClientID = NetworkAuthority.LocalClientID;
-
-            for (int i = 0; i < outgoingMessagesBuffer.Count; i++)
-            {
-                for (int j = 0; j < audienceBuffer.Count; j++)
-                {
-                    PacketSender.SendReplication(audienceBuffer[j], outgoingMessagesBuffer[i], authorClientID);
-                }
-
-                if (isMirror)
-                    ReplayRecorder.RecordSent(outgoingMessagesBuffer[i], authorClientID, NetworkService.Now);
-            }
-        }
-
-        private void CollectCallAudience(uint rootID, bool isMirror, List<Peer> peers)
+        private void CollectCallAudience(uint rootID, RPCCallKind kind, List<Peer> peers)
         {
             PeerRegistry.CollectAdmitted(peers);
 
             if (!NetworkAuthority.IsServer)
                 return;
 
-            if (isMirror)
+            if (kind == RPCCallKind.Mirror)
             {
                 if (SnapshotTaker.IsOwnerOnly(rootID))
                     KeepOnly(peers, NetworkAuthority.OwnerOf(rootID));
@@ -266,7 +187,7 @@ namespace NetBanana.RPC
             }
         }
 
-        private void Dispatch(RPCInvocationAssembler.PendingCall call)
+        private void Dispatch(RPCCall call)
         {
             if (!NetworkFactory.TryGetModel(call.RootID, out object instance))
             {
@@ -274,59 +195,34 @@ namespace NetBanana.RPC
                 return;
             }
 
-            if (!descriptorByTypeAndID.TryGetValue((instance.GetType(), call.RPCID), out RPCDescriptor descriptor))
+            if (!NetMethodsCache.TryGetRPC(instance.GetType(), call.RPCID, out RPCData rpc))
             {
                 NetBananaConsole.Warning($"{instance.GetType().Name} has no RPC {call.RPCID}");
                 return;
             }
 
-            int authorityClientID = NetworkAuthority.AuthorityClientOf(call.RootID);
-            bool isMirror = call.AuthorClientID == authorityClientID;
-            bool isLocalAuthority = NetworkAuthority.IsLocalAuthority(call.RootID);
-            bool shouldMirror;
+            if (!CanRun(call, rpc, out bool shouldMirror))
+                return;
 
-            if (NetworkAuthority.LocalRole == PeerRole.ReplayViewer)
-            {
-                if (!isMirror)
-                    return;
+            if (rpc.Tier == DeliveryTier.Sortable && !IsNewestSortableCall(call))
+                return;
 
-                shouldMirror = false;
-            }
-            else if (isMirror && !isLocalAuthority)
+            if (!call.HasArgumentsOf(rpc.ParameterTypes))
             {
-                shouldMirror = false;
-            }
-            else if (!isMirror && isLocalAuthority)
-            {
-                if (IsSpectator(call.AuthorClientID) && descriptor.Method.DeclaringType != typeof(NetworkChat))
-                {
-                    NetBananaConsole.Warning($"Spectator {call.AuthorClientID} cannot call {descriptor.Method.Name}");
-                    return;
-                }
-
-                shouldMirror = descriptor.Target == RPCTarget.Everyone;
-            }
-            else
-            {
-                NetBananaConsole.Warning($"RPC {descriptor.Method.Name} from client {call.AuthorClientID} dropped: authority is {authorityClientID}");
+                NetBananaConsole.Warning($"RPC {rpc.Method.Name} on root {call.RootID} from client {call.CallerClientID} brought arguments that do not match its parameters");
                 return;
             }
 
-            if (descriptor.Tier == DeliveryTier.Sortable && !IsNewestSortableCall(call))
-                return;
+            if (call.Kind == RPCCallKind.Mirror)
+                ReplayRecorder.RecordCall(call, NetworkService.Now);
 
-            object[] arguments = assembler.BuildArguments(call, descriptor.ParameterTypes, SnapshotTaker.ReplicationBinder);
-
-            if (isMirror)
-                RecordExecutedCall(call);
-
-            pendingToken = new InvocationToken(instance, descriptor.Method, call.RootID, descriptor, shouldMirror);
+            pendingToken = new InvocationToken(instance, rpc.Method, call.RootID, rpc, shouldMirror);
             hasPendingToken = true;
-            NetworkAuthority.PushInvokingClient(call.AuthorClientID);
+            NetworkAuthority.PushInvokingClient(call.CallerClientID);
 
             try
             {
-                descriptor.Method.Invoke(instance, arguments);
+                rpc.Method.Invoke(instance, call.Arguments);
             }
             finally
             {
@@ -335,21 +231,43 @@ namespace NetBanana.RPC
             }
         }
 
-        private void RecordExecutedCall(RPCInvocationAssembler.PendingCall call)
+        private bool CanRun(RPCCall call, RPCData rpc, out bool shouldMirror)
         {
-            for (int i = 0; i < call.ArgumentMessages.Count; i++)
+            shouldMirror = false;
+            int authorityClientID = NetworkAuthority.AuthorityClientOf(call.RootID);
+            bool isLocalAuthority = NetworkAuthority.IsLocalAuthority(call.RootID);
+
+            if (call.Kind == RPCCallKind.Mirror)
             {
-                ReplayRecorder.RecordExecuted(call.ArgumentMessages[i], NetworkService.Now);
+                if (call.CallerClientID == authorityClientID && !isLocalAuthority)
+                    return true;
+
+                NetBananaConsole.Warning($"Mirror of {rpc.Method.Name} from client {call.CallerClientID} dropped: authority is {authorityClientID}");
+                return false;
             }
 
-            uint[] markerPath = new uint[] { call.RootID, SyncPath.RPC_SEGMENT, call.RPCID, call.CallID };
-            ReplayRecorder.RecordExecuted(new ReplicationMessage(markerPath, call.ArgumentMessages.Count, PacketMetadata.ImportantSortable,
-                call.AuthorClientID, 0, -1), NetworkService.Now);
+            if (NetworkAuthority.LocalRole == PeerRole.ReplayViewer)
+                return false;
+
+            if (!isLocalAuthority)
+            {
+                NetBananaConsole.Warning($"Request {rpc.Method.Name} from client {call.CallerClientID} dropped: authority is {authorityClientID}");
+                return false;
+            }
+
+            if (IsSpectator(call.CallerClientID) && rpc.Method.DeclaringType != typeof(NetworkChat))
+            {
+                NetBananaConsole.Warning($"Spectator {call.CallerClientID} cannot call {rpc.Method.Name}");
+                return false;
+            }
+
+            shouldMirror = rpc.Target == RPCTarget.Everyone;
+            return true;
         }
 
-        private bool IsNewestSortableCall(RPCInvocationAssembler.PendingCall call)
+        private bool IsNewestSortableCall(RPCCall call)
         {
-            (int authorClientID, uint rootID, uint rpcID) key = (call.AuthorClientID, call.RootID, call.RPCID);
+            (int callerClientID, uint rootID, uint rpcID) key = (call.CallerClientID, call.RootID, call.RPCID);
 
             if (lastSortableCallIDByKey.TryGetValue(key, out uint lastCallID) && call.CallID <= lastCallID)
                 return false;
@@ -368,15 +286,15 @@ namespace NetBanana.RPC
             public readonly object instance;
             public readonly MethodBase method;
             public readonly uint rootID;
-            public readonly RPCDescriptor descriptor;
+            public readonly RPCData rpc;
             public readonly bool shouldMirror;
 
-            public InvocationToken(object instance, MethodBase method, uint rootID, RPCDescriptor descriptor, bool shouldMirror)
+            public InvocationToken(object instance, MethodBase method, uint rootID, RPCData rpc, bool shouldMirror)
             {
                 this.instance = instance;
                 this.method = method;
                 this.rootID = rootID;
-                this.descriptor = descriptor;
+                this.rpc = rpc;
                 this.shouldMirror = shouldMirror;
             }
         }

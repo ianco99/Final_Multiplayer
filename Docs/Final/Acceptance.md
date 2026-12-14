@@ -36,14 +36,14 @@ Updated on 2026-12-03 (stage S5, code at `7596539`). The bugs behind the changed
 
 | Requirement | Status | Evidence |
 |---|---|---|
-| Only architectural + 14 primitive messages | ✅ | `PacketType` has handshake, ping/pong, disconnect notify/timeout, 14 `Replicate*`; nothing else |
+| Only architectural + 14 primitive messages | ✅ | `PacketType` has handshake, ping/pong, disconnect notify/timeout, `RPC` (an architectural message, approved by the teacher), 14 `Replicate*`; nothing else |
 | Important / Sortable / Simple / Encrypted / Critical | ✅ | SyncLab `delivery` under loss; encrypted `[Net]` string over UDP |
 | Handshake carries UDP or Steam; no mixing | ✅ | `mm-queued` (different authorities never paired), ticket carries transport |
 | Checksum | ✅ | `packet-format`: every single-bit flip and truncation rejected |
 | Client drops after 3 s; server after 5 s, other wins | ✅ | kill tests. With `Reconnect Window` 0, the other player wins 5.1 s after the kill. The limits come from `Network.csv`. The abrupt-disconnect message is now sent for every abrupt loss (B5), and a voluntary quit over Steam no longer counts as abrupt (C6) |
 | MVC; factory creates model **and** view | ✅ | `NetworkFactory` + `NetworkViewFactory` (chat and session views too) |
 | `[Net]` on everything (collections, N-dim, nesting, visibility, base classes) | ✅ | `shapes` suite + 300 random rounds × 9 seeds |
-| `[RPC]` with Harmony, any params, flags | ✅ | SyncLab RPC checks; Unity server mirrored `AnnounceRejection` to bots |
+| `[RPC]` with Harmony, any params, flags | ✅ | One `RPC` message per call; SyncLab `rpc` suite (every type, malformed payloads, forged caller); Unity server mirrored `AnnounceRejection` to bots |
 | Reflection keeps only roots; hash registry | ✅ | `SnapshotTaker.rootByID`; `Node` hashes (`02-Sync-Graph.md`) |
 | Steamworks.NET, one client for both transports (strategy) | 🟡 👀 | `ITransport` + `TransportFactory`. SyncLab clients passed over Steam on one PC (rerun on the current code, 2/12). One Unity client played two Steam matches in a row on one PC (30/11); not repeated on the current code. Two PCs still to do |
 | Replay download + load | ✅ | SyncLab `replay`; replays seen on screen (30/11) |

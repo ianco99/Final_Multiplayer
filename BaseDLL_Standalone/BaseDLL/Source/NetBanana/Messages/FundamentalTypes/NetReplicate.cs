@@ -22,6 +22,18 @@ namespace NetBanana.Messages.FundamentalTypes
             SetValue(value);
         }
 
+        public void WriteArgument(BinaryWriter writer, object value)
+        {
+            SetValue(value);
+            WriteValue(writer);
+        }
+
+        public object ReadArgument(BinaryReader reader)
+        {
+            ReadValue(reader);
+            return Value;
+        }
+
         protected abstract void SetValue(object value);
         protected abstract void WriteValue(BinaryWriter writer);
         protected abstract void ReadValue(BinaryReader reader);

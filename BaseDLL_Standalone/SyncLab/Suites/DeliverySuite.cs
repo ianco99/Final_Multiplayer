@@ -15,6 +15,8 @@ namespace SyncLab.Suites
         private const float RESEND_SECONDS = 0.1f;
         private const float MAX_SIMULATED_SECONDS = 600f;
         private const int MESSAGES_PER_STEP = 20;
+        private const uint LATE_RPC_NEWER_ID = 5;
+        private const uint LATE_RPC_OLDER_ID = 3;
 
         private readonly int seed;
 
@@ -32,6 +34,20 @@ namespace SyncLab.Suites
             RunTier(report, PacketMetadata.Critical, PacketType.ReplicateInt);
             RunTier(report, PacketMetadata.Sortable, PacketType.Ping);
             RunTier(report, PacketMetadata.Simple, PacketType.ReplicateInt);
+            RunLateSortableRPCCheck(report);
+        }
+
+        private void RunLateSortableRPCCheck(SyncLabReport report)
+        {
+            DeliveryChannel receiver = new DeliveryChannel();
+            List<NetworkPacket> ready = new List<NetworkPacket>();
+            NetworkPacket newerCall = new NetworkPacket(false, PacketType.RPC, PacketMetadata.Sortable, LATE_RPC_NEWER_ID, 0, Array.Empty<byte>());
+            NetworkPacket olderCall = new NetworkPacket(false, PacketType.RPC, PacketMetadata.Sortable, LATE_RPC_OLDER_ID, 0, Array.Empty<byte>());
+
+            receiver.Receive(newerCall, ready);
+            receiver.Receive(olderCall, ready);
+
+            report.Check(Name, "Sortable: a late RPC packet reaches the RPC layer, which filters per root and method", ready.Count == 2, $"{ready.Count} of 2 delivered");
         }
 
         private void RunTier(SyncLabReport report, PacketMetadata metadata, PacketType packetType)

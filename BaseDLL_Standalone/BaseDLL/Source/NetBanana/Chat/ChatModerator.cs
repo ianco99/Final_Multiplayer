@@ -52,8 +52,8 @@ namespace NetBanana.Chat
                 return;
             }
 
-            NetworkDatabase database = new NetworkDatabase(arguments.DatabasePath);
-            ServiceProvider.Instance.AddService<NetworkDatabase>(database);
+            NetSystemDatabase database = new NetSystemDatabase(arguments.DatabasePath);
+            ServiceProvider.Instance.AddService<NetSystemDatabase>(database);
             bannedTermsFilter.SetTerms(database.LoadBannedTerms());
             BanRegistry.UseDatabase(database);
             NetBananaConsole.Log($"Moderation reads the database {arguments.DatabasePath}: {bannedTermsFilter.TermCount} banned terms");

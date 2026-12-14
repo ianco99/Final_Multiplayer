@@ -34,6 +34,24 @@ namespace NetBanana.Messages
             }
         }
 
+        public bool TryLoadData(byte[] payload)
+        {
+            try
+            {
+                LoadData(payload);
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+            catch (InvalidDataException)
+            {
+                return false;
+            }
+
+            return true;
+        }
+
         protected abstract void Write(BinaryWriter writer);
         protected abstract void Read(BinaryReader reader);
 
@@ -56,6 +74,9 @@ namespace NetBanana.Messages
 
             if (length == NULL_STRING_LENGTH)
                 return null;
+
+            if (length < 0 || length > reader.BaseStream.Length - reader.BaseStream.Position)
+                throw new InvalidDataException($"String of {length} bytes does not fit in the payload");
 
             return Encoding.UTF8.GetString(reader.ReadBytes(length));
         }

@@ -37,7 +37,7 @@ namespace Matchmaker
         public string LogsFolder => Path.Combine(dataFolder, LOGS_FOLDER_NAME);
         public string BannedUsersPath => Path.Combine(dataFolder, BANNED_USERS_FILE_NAME);
         public string BannedTermsPath => Path.Combine(dataFolder, BANNED_TERMS_FILE_NAME);
-        public string DatabasePath => Path.Combine(dataFolder, NetworkDatabase.FILE_NAME);
+        public string DatabasePath => Path.Combine(dataFolder, NetSystemDatabase.FILE_NAME);
 
         public MatchmakerArguments(string[] arguments)
         {

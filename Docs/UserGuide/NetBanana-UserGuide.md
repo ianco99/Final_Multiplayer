@@ -140,7 +140,9 @@ public void ReceiveDamage(int amount, int attackerClientID) { ... }
 
 - `RPCTarget.Authority`: a request; it runs only on the object's authority. Call it from anywhere.
 - `RPCTarget.Everyone`: runs on the authority and on every other peer.
-- `void` methods of network objects only; parameters can be any `[Net]`-syncable type; no `ref`/`out`; `NoInlining` is required.
+- `void` methods of the network object's class (or its base classes) only; `NoInlining` is required.
+- Parameters must be primitives (`sbyte` … `decimal`, `bool`, `char`, `string`); pass ids instead of objects; no `ref`/`out`.
+- The delivery flags of 5.2 apply to the whole call; an RPC without flags is `ImportantSortable`.
 - Inside the body, `NetworkAuthority.InvokingClientID` tells who called.
 
 ### 5.4 Spawning and authority

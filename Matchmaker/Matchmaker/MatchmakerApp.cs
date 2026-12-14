@@ -106,8 +106,8 @@ namespace Matchmaker
                 return;
             }
 
-            NetworkDatabase database = new NetworkDatabase(arguments.DatabasePath);
-            ServiceProvider.Instance.AddService<NetworkDatabase>(database);
+            NetSystemDatabase database = new NetSystemDatabase(arguments.DatabasePath);
+            ServiceProvider.Instance.AddService<NetSystemDatabase>(database);
 
             if (File.Exists(arguments.BannedTermsPath))
                 database.SeedBannedTermsIfEmpty(File.ReadAllLines(arguments.BannedTermsPath));

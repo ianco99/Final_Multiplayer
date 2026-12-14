@@ -1,2 +1,2 @@
 ID,Server Port Start,Server Port Count,Max Match Seconds,Player Wait Timeout,Reconnect Window,Match End Grace,Map,Tick Milliseconds,Use Database,Transport
-Default,15600,200,1800,90,120,15,Arena,10,true,Tcp
+Default,15600,200,1800,90,0,15,Arena,10,true,Tcp

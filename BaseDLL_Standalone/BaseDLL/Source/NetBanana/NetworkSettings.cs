@@ -19,7 +19,6 @@ namespace NetBanana
         [BlueprintParameter("Server Connect Retry Seconds")] private float serverConnectRetrySeconds = 30f;
         [BlueprintParameter("Matchmaker Connect Seconds")] private float matchmakerConnectSeconds = 5f;
         [BlueprintParameter("Pending Root Seconds")] private float pendingRootSeconds = 10f;
-        [BlueprintParameter("Simple RPC Seconds")] private float simpleRPCSeconds = 1f;
         [BlueprintParameter("Minimum Resend Seconds")] private float minimumResendSeconds = 0.1f;
         [BlueprintParameter("Chat Chunk Bytes")] private int chatChunkBytes = 96;
         [BlueprintParameter("Chat Chunks Per Tick")] private int chatChunksPerTick = 8;
@@ -34,7 +33,6 @@ namespace NetBanana
         public float ServerConnectRetrySeconds => serverConnectRetrySeconds;
         public float MatchmakerConnectSeconds => matchmakerConnectSeconds;
         public float PendingRootSeconds => pendingRootSeconds;
-        public float SimpleRPCSeconds => simpleRPCSeconds;
         public float MinimumResendSeconds => minimumResendSeconds;
         public int ChatChunkBytes => chatChunkBytes;
         public int ChatChunksPerTick => chatChunksPerTick;

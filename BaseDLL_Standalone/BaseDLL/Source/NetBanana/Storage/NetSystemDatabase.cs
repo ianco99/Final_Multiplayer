@@ -8,7 +8,7 @@ using NetBanana.Replay;
 
 namespace NetBanana.Storage
 {
-    public sealed class NetworkDatabase : IService
+    public sealed class NetSystemDatabase : IService
     {
         public const string FILE_NAME = "NetBanana.db";
 
@@ -36,7 +36,7 @@ namespace NetBanana.Storage
 
         public string DatabasePath => databasePath;
 
-        public NetworkDatabase(string databasePath)
+        public NetSystemDatabase(string databasePath)
         {
             this.databasePath = databasePath;
         }

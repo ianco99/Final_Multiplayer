@@ -15,7 +15,7 @@
 
 **What:** Image Campus "Final Multiplayer 2026" (`Final Multiplayer 2026 (1).pdf`): LAN demo plus in-person code defence. A two-player first-person shooter on Ian's networking framework (NetBanana / BaseDLL), with a matchmaker, four servers (authoritative/relay × UDP/Steam) and two client builds.
 
-**Why this plan exists:** 3 weeks (2026-11-27 → 2026-12-17) at 4–6 h/day. The framework exists from Parcial 1 and 2 (turn-based 4X game, tags `P1`, `P2`) but breaks the final's rules. Above all the final allows **no new message types**: only the architectural messages (Handshake, Ping, voluntary disconnect, abrupt disconnect) and the 14 primitive-type messages. Matchmaking answers, spawns, chat, inputs, RPCs, game start, winner and file transfer must all travel as primitive messages through the reflection sync graph or through RPCs encoded as primitive messages (class notes: "vamos a tener mensajes solo para los tipos fundamentales … en el header … la dirección dentro del grafo").
+**Why this plan exists:** 3 weeks (2026-11-27 → 2026-12-17) at 4–6 h/day. The framework exists from Parcial 1 and 2 (turn-based 4X game, tags `P1`, `P2`) but breaks the final's rules. Above all the final allows **no new message types**: only the architectural messages (Handshake, Ping, voluntary disconnect, abrupt disconnect) and the 14 primitive-type messages. Matchmaking answers, spawns, chat, inputs, RPCs, game start, winner and file transfer must all travel as primitive messages through the reflection sync graph or through RPCs encoded as primitive messages (class notes: "vamos a tener mensajes solo para los tipos fundamentales … en el header … la dirección dentro del grafo"). **Update 2026-12-11:** after checking with the teacher, an RPC is an architectural message: one `RPC` packet per call carrying the path, the caller and the arguments (`Explained/03-RPC.md`).
 
 **Decisions taken with Ian (2026-11-26):**
 
@@ -78,7 +78,7 @@
 | F9 | MVC | 🟡 | Engine-free models; Unity views; `…ControllerArchitecture` + Unity `…ControllerView` | C | — |
 | F10 | Network factory creates model **and** view of every synced object | 🔁 | `NetworkFactory` + registry root + `NetworkViewFactory` (also for chat/session views) | I | L |
 | F11 | `[Net]` on primitives, classes, structs, collections; N-dim arrays, List, Queue, Stack, Dictionary, nesting; all visibilities and base classes | 🟡 | Sync graph v2 (§4.5) | I | XL |
-| F12 | `[RPC]` via Harmony on void methods; any syncable params; no ref/out | 🔁 | RPC v2: Harmony prefix, primitives only (§4.6) | I | L |
+| F12 | `[RPC]` via Harmony on void methods; any syncable params; no ref/out | 🔁 | RPC v2: Harmony prefix, one `RPC` message per call (§4.6) | I | L |
 | F13 | Delivery flags on both attributes | 🟡 | OR along the path, priority table, structural promotion (§4.4) | I | S |
 | F14 | Reflection only holds the graph root nodes | 🟡 | Roots with explicit ids; no stored shadows or instance caches below roots (§4.5) | I | — |
 | F15 | Hash compare against a registry | ✅ | Per-leaf hash in `Node` | I | — |
@@ -109,7 +109,7 @@ Paths are relative to `BaseDLL_Standalone/BaseDLL/Source/NetBanana/` unless stat
 
 | Keep | Remove |
 |---|---|
-| `HandshakeClient` 0, `HandshakeServer` 1, `Ping` 40, `Pong` 41, `DisconnectNotify` 50 (voluntary), `DisconnectTimeout` 51 (abrupt), `ReplicateSByte…ReplicateString` 201–214, `CorruptedMessage` -1 (never sent) | `AddClient`, `ConsoleLog`, `MatchWinner`, `MatchRequest`, `MatchFound`, `MatchRequestRejected`, `ServerRedirect`, `GameplayTest`, `GameStart`, `SpawnRequest`, `SpawnApproval`, `DespawnRequest`, `Despawn`, `CommandRequest`, `CommandRejected`, `MouseGridInput`, `RPCInvoke`, `Chat` |
+| `HandshakeClient` 0, `HandshakeServer` 1, `Ping` 40, `Pong` 41, `DisconnectNotify` 50 (voluntary), `DisconnectTimeout` 51 (abrupt), `RPC` 60 (one `[RPC]` call; added 2026-12-11, approved by the teacher), `ReplicateSByte…ReplicateString` 201–214, `CorruptedMessage` -1 (never sent) | `AddClient`, `ConsoleLog`, `MatchWinner`, `MatchRequest`, `MatchFound`, `MatchRequestRejected`, `ServerRedirect`, `GameplayTest`, `GameStart`, `SpawnRequest`, `SpawnApproval`, `DespawnRequest`, `Despawn`, `CommandRequest`, `CommandRejected`, `MouseGridInput`, `RPCInvoke`, `Chat` |
 
 The DLL itself emits several of them: `HandShakeHandler` sends `GameStart` on the second handshake (also inside the matchmaker), `ServerManager.Tick` sends `MatchWinner`, `SpawnRequestHandler` sends `SpawnApproval`/`CommandRejected`, `ChatHandler` relays `Chat`. Delete with them: their classes in `Messages/ArchitecturalTypes/` and `Messages/Handlers/`, `Packets/PacketFactory.cs:120-246`, `NetworkService.cs:438-806`, `RPCArgumentSerializer.cs`, `Entity/**`, `Utils/BitConverterExtensions.cs`.
 
@@ -222,15 +222,15 @@ The packet header shape with two checksums; the metadata flag model; the graph w
 ```
 Transport (ITransport: Udp | Steam | Tcp)  — the ONLY place threads meet (ConcurrentQueue)       ← strategy
   └─ PacketReceiver: deserialize → checksum → decrypt (per connection) → DeliveryChannel (per Peer)
-       ├─ Architectural handlers: Handshake, Ping/Pong, DisconnectNotify, DisconnectTimeout
-       └─ Primitive messages → ReplicationInbox → ReplicationBinder (graph apply) / RPCInvocationAssembler
+       ├─ Architectural handlers: Handshake, Ping/Pong, DisconnectNotify, DisconnectTimeout, RPC (→ ReplicationInbox)
+       └─ Primitive messages → ReplicationInbox → ReplicationBinder (graph apply); RPC calls → ReplicationInbox → RPCMapper
              └─ Roots from NetworkFactory: 0 Registry · 1 Session · 2 Chat · 100+ objects · 1000+clientID tickets
                   └─ Game: Model (engine-free [Net]/[RPC]) · ControllerArchitecture · Unity ControllerView · View
   PacketSender: RootSnapshot (diff) → flags → channel → sequence → encrypt → checksum → transport
 ```
 
 Frame order on every peer (class notes: pull → logic → push), all on the main thread:
-1. **Pull:** `Transport.Poll` → receiver → delivery channels → architectural handlers; primitive messages applied in arrival order (authority-checked) → reconcile factory (spawn/despawn) → flush pending messages of new roots → finish RPC assemblies → `EventBus.Tick`.
+1. **Pull:** `Transport.Poll` → receiver → delivery channels → architectural handlers; primitive messages and RPC calls applied in arrival order (authority-checked) → reconcile factory (spawn/despawn) → flush pending messages of new roots → `EventBus.Tick`.
 2. **Logic:** architecture controllers, Unity controllers (physics), `TaskerScheduler`.
 3. **Push** (at `Sync Tick Rate`): diff every root this peer is authority of, one message per changed leaf; queued RPC messages; resends; pings. Critical messages are sent immediately when created.
 
@@ -256,7 +256,7 @@ Header `[type][metadata][packetId][clientId][payload][checksum1][checksum2]`:
 | Field | Meaning | Written by | Used for |
 |---|---|---|---|
 | `packetId` | sequence per **(connection, channel)** — channels: unreliable, reliable, ordered | `PacketSender` of each hop | acks, dedupe, ordering, IV |
-| `clientId` | author of the content (−1 = server/relay) | author; **overwritten on arrival** at a server/relay with the connection's real clientID; kept when forwarding | ownership checks, RPC assembler key, `InvokingClientID`, replay attribution |
+| `clientId` | author of the content (−1 = server/relay) | author; **overwritten on arrival** at a server/relay with the connection's real clientID; kept when forwarding | ownership checks, the RPC caller check, `InvokingClientID`, replay attribution |
 | `metadata` | the **resolved** tier + `Encrypted` (+ `Acknowledge` for acks) | sender | channel selection |
 
 Nothing below the execute stage is keyed by `clientId`. Acks reuse the acked packet's type with the `Acknowledge` flag. A server/relay acks, executes, then forwards; acks are never forwarded ("acked by the relay" means the relay has it).
@@ -307,11 +307,11 @@ public interface ITransport
 | Tier (PDF word) | Channel | Sender | Receiver |
 |---|---|---|---|
 | Simple (descartable) | unreliable | send once | execute; no order, no dedupe |
-| Sortable (ordenable) | unreliable | send once | execute only if newer: for primitives judged **per sync path** (`lastAppliedPacketIDByPath`), for architectural types per type |
+| Sortable (ordenable) | unreliable | send once | execute only if newer: for primitives judged **per sync path** (`lastAppliedPacketIDByPath`), for `RPC` calls per (caller, root, rpc) by call id, for the other architectural types per type |
 | Important (importante) | reliable | resend every `max(2 × RTT, 100 ms)` **until acked**; unacked after `Reliable Give Up Seconds` → the connection is dead → close it (abrupt path) | ack every copy, duplicates too; execute once (window = highest contiguous id + set above) |
 | Important + Sortable | ordered | as Important | ack every copy; execute in sequence; buffer gaps; drain only the contiguous run |
 | Critical (crítico) | ordered | as Important, but sent immediately at creation (not at the push tick), first in its batch, resent every RTT | as Important + Sortable |
-| + Encrypted | same channel | AES with the per-connection key; IV derived from (key, channel, packetId) on demand; one cached `Aes` per key | decrypt with the connection key before the channel |
+| + Encrypted | same channel | AES with a key per (direction, primitive type, channel) from the connection seed; IVs taken in sequence from that cipher's generator, skipping to the packetId; one cached `Aes` per connection | skip to the packetId; keep skipped IVs on reliable channels until decrypted or passed by the window; decrypt before the channel |
 
 - **Resolution** (class notes): OR the flags from root to leaf; tier priority Critical > Important+Sortable > Important > Sortable > Simple; Encrypted kept if any node has it. The **resolved** tier goes on the wire. Add `Discardable = Simple` to the enum so the PDF word exists in code.
 - **Structural promotion:** `COUNT`, `NULL` and `DIMENSION` messages always use the ordered channel; reliable leaves whose path crosses a reference or a collection are promoted to Important+Sortable. Without this, the A3.1 case below corrupts replicas permanently.
@@ -331,7 +331,6 @@ segment   := fieldID ≥ 0 | elementIndex ≥ 0
            | COUNT_SEGMENT (-1)          int:  count of List / Queue / Stack / Dictionary
            | NULL_SEGMENT (-2)           bool: reference at this path is null
            | DIMENSION_SEGMENT (-3) d    int:  length of dimension d of any array (1-D included)
-           | RPC_SEGMENT (-4) rpcID callID [argIndex sub-path]    (§4.6)
 Dictionary entry i:  … dict i 0 <key>   … dict i 1 <value>
 ```
 Constants live on `Node`. Reserved roots: 0 registry, 1 session, 2 chat, 100+ factory objects, 1000 + clientID matchmaker tickets.
@@ -348,7 +347,7 @@ Constants live on `Node`. Reserved roots: 0 registry, 1 session, 2 chat, 100+ fa
 
 **Accepted limitations** to state at the defence: hash collisions (e.g. `long` 0 and 4294967297 both hash to 0; doubles, decimals, strings can collide) — the PDF mandates hash comparison.
 
-### 4.6 RPC v2 (Harmony prefix, primitives only)
+### 4.6 RPC v2 (Harmony prefix, one RPC message per call)
 
 `[RPC(int id, RPCTarget target, PacketMetadata metadata = PacketMetadata.Important)]` on `void` methods of **root types** (`[NetworkObject]` models and framework roots). No static RPCs, no RPCs on nested objects (not required by the PDF; the relay could not run them anyway). Scan-time checks: void return, no `ref`/`out`/`in`, no generic methods or generic declaring types, parameters syncable and never `[NetworkObject]` types (pass ids), no `Acknowledge` flag, `[MethodImpl(MethodImplOptions.NoInlining)]` present.
 
@@ -362,8 +361,8 @@ This is Ian's Request → Accepted pattern: `NetworkChat.Submit(text)` (`Authori
 - **Patch:** one Harmony prefix per RPC (PDF: "los métodos sobrescriben su definición"). It asks `RPCMapper.OnLocalInvocation(instance, method, args)` whether the body runs. Harmony needs static patch methods: `RPCHarmonyPatch` is the only new static class and only forwards (§14 item 3).
 - **Re-entry:** received calls run through a **one-shot invocation token** `(instance, method, RunAsMirror or RunAndMirror)` consumed by the prefix only when instance and method match — so RPCs called inside a mirrored body (victim's `ReceiveDamage` → `DeclareWinner`) still go out. No global suppress flag.
 - **Identity:** `NetworkAuthority.InvokingClientID` = author of the call being executed (or `LocalClientID` for local calls). Identity parameters are validated against it (e.g. `ReceiveDamage(amount, attackerClientID)` from a remote caller requires `attackerClientID == InvokingClientID`); `RequestPickup()` and `Submit(text)` take no identity argument.
-- **Encoding:** `callID` per (root, rpcID); argument `i` flattened at `[rootID, RPC_SEGMENT, rpcID, callID, i, sub-path…]`, then the invoke marker `[rootID, RPC_SEGMENT, rpcID, callID]` carrying the number of argument messages. Reliable RPCs use the ordered channel, so arguments precede their marker and calls complete in send order. Simple/Sortable RPCs travel unreliable and are judged per call: a Sortable call runs only if its `callID` is newer than the last executed one for (author, root, rpc); unreliable calls are all-or-nothing and expire after ~1 s. Reliable calls never expire; they are cleared on disconnect.
-- **Assembler:** `RPCInvocationAssembler` keyed by `(author, rootID, rpcID, callID)` buffers raw `(path, value)` pairs; once complete it applies them to a fresh `object[]` in a fixed order (`NULL`/`COUNT`/`DIMENSION` first, shorter paths before longer) and invokes. Lookup of a model's root id is O(1) through `networkIDByModel` (reference comparer).
+- **Encoding:** one `RPC` packet per call (`NetRPC`): path `[rootID, rpcID]`, `callID` (one counter per sender), `callerClientID` (must equal the header's client id; a server has already overwritten that with the connection's client), kind (Request / Mirror), then each argument as a type tag (its primitive type 201–214) and the bytes that type's `Replicate*` message writes. The packet uses the RPC's tier and `Encrypted` flag. A Sortable call runs only if its `callID` is newer than the last executed one for (caller, root, rpc); a Simple call is one packet, so it arrives whole or not at all.
+- **Receiver:** `RPCHandler` loads the message, drops malformed ones and forged callers, and queues an `RPCCall` in the `ReplicationInbox`, so calls and field writes run in delivery order. `RPCMapper` checks kind against authority and the arguments against the parameter types, then invokes. Lookup of a model's root id is O(1) through `networkIDByModel` (reference comparer).
 - **Receive checks:** an `Authority` call reaching a non-authority → drop + log; an `Everyone` mirror whose author is not the authority → drop; spectators may only call `NetworkChat` RPCs.
 
 ### 4.7 Authority (`NetworkAuthority`)
@@ -405,10 +404,10 @@ This is Ian's Request → Accepted pattern: `NetworkChat.Submit(text)` (`Authori
 - The matchmaker rejects banned names at handshake (`HandshakeServer(accepted = false, Banned)`). Chat is framework code, so it runs the same in the Unity server and the relay.
 
 ### 4.11 Replay
-- `ReplayRecorder` runs on clients **and** on the Unity server and the relay; it appends every primitive/RPC message **sent** (before encryption) and **executed** (after decryption and ordering) with `secondsSinceMatchStart`, direction, author, type, path and value.
+- `ReplayRecorder` runs on clients **and** on the Unity server and the relay; it appends every primitive message and mirrored `RPC` call **sent** (before encryption) and **executed** (after decryption and ordering) with `secondsSinceMatchStart`, direction, author, type, path and value.
 - `ReplayFile` (`*.nbreplay`, `BinaryWriter`): magic `NBRP`, version, header (authority, transport, players, date), records.
 - Mandatory **Download replay** on the end screen saves the client's own recording to `%USERPROFILE%\Downloads\NetBanana\`; O6 uploads the server recordings to the DB ("todos los mensajes que fueron enviados" is literally the server's stream).
-- **Watch replay:** `ReplayPlayer` (a service, not a transport — recorded per-hop ids have gaps that would stall ordered channels) feeds the replication inbox and assembler at the recorded times. Filter: apply field writes from both directions (in client authority the local player's state was only ever sent); apply RPCs only when they were mirrors (Everyone calls received from the authority, or sent by this client while it was the authority); never replay requests (chat lines and damage would double); skip architectural messages. Role `ReplayViewer`: accepts everything, sends nothing.
+- **Watch replay:** `ReplayPlayer` (a service, not a transport — recorded per-hop ids have gaps that would stall ordered channels) feeds the replication inbox at the recorded times. Filter: apply field writes from both directions (in client authority the local player's state was only ever sent); apply RPCs only when they were mirrors (Everyone calls received from the authority, or sent by this client while it was the authority); never replay requests (chat lines and damage would double); skip architectural messages. Role `ReplayViewer`: accepts everything, sends nothing.
 
 ### 4.12 Matchmaker protocol
 1. Client connects (UDP; TCP with O1) and sends `HandshakeClient(name, authority, transport, purpose)`; purposes `Play`, `Spectate` (O4), `Reconnect` (O3), `BrowseReplays` (O6).
@@ -652,7 +651,7 @@ Paths under `BaseDLL_Standalone/BaseDLL/Source/NetBanana/`. C = create, M = modi
 | 9 | Ping + timeouts (C) | M `NetPing`, `NetPong`, handlers; C `Ping/PingMonitor`, `ConnectionLostEvent`, `PeerTimedOutEvent` | `timeouts`: server event in 5.0–6.0 s, client in 3.0–4.0 s; RTT logged |
 | 10 | Disconnects (C) | M `NetDisconnectNotify` (reason, text), `NetDisconnectTimeout`, handlers | `disconnect`: quit seen < 200 ms; ban kick delivered before close; abrupt drop broadcasts |
 | 11 | `NetworkService` facade (I) | M `NetworkService` (§7 API, service order in `Init`, teardown in `Dispose`) | `redirect`: client → A, then B with a fresh transport; streams restart at 0; no handler runs twice |
-| 12 | Encryption per connection (C) | M `Security/NetworkRandomRegistry` (fixed 20-type list, per-connection seed, IV on demand, cached `Aes`), `Messages/IMessage`; D `CreatedPacketTypeClassEvent` | `primitives --encrypted` under loss; tampered ciphertext dropped without exception |
+| 12 | Encryption per connection (C) | M `Security/NetworkRandomRegistry` (fixed type list: primitives 201–214, then `RPC`, per-connection seed, IV on demand, cached `Aes`), `Messages/IMessage`; D `CreatedPacketTypeClassEvent` | `primitives --encrypted` under loss; tampered ciphertext dropped without exception |
 | 13 | Relay forwarding (I) | C `Relay/RelayForwarder` | `relay-basic` (3 processes): 1k encrypted Important+Sortable ints A→B in order under loss; never double-encrypted |
 | 14 | Flag resolution + promotion (I) | M `Reflection/Node`, `NetworkPacket.Tier` | table of 25 flag combinations → expected tier/encryption |
 | 15 | `NetFieldsCache` (C) | C `SyncFields/NetFieldsCache`, `NetFieldKind`, the three exceptions | `validate`: base/derived duplicate names both fields; bad types throw; statics ignored; private base fields found |
@@ -668,12 +667,12 @@ Paths under `BaseDLL_Standalone/BaseDLL/Source/NetBanana/`. C = create, M = modi
 | 25 | **Vertical slice gate** (I + C) | — | server authority over UDP, 2 Unity clients, 5 min, no desync |
 | 26 | RPC scan + patch (I) | M `RPCMapper`; C `RPCHarmonyPatch` (static, §14 item 3), `RPCMethodInlinableException`, `UnsupportedRPCSignatureException`; D `RPCUtility` | bad signatures throw at `Init`; prefix fires in a server build |
 | 27 | Sending RPCs (I) | M `RPCMapper` (run/forward/mirror, `callID`, flattening, marker last) | in-process: each argument shape → expected messages and count |
-| 28 | Receiving RPCs (I) | C `RPCMethods/RPCInvocationAssembler` | `rpc`: both targets × caller is/isn't authority × every shape; requester gets the mirror once; nested RPC inside a mirrored body is sent; spectator requests dropped |
+| 28 | Receiving RPCs (I) | C `RPCMethods/RPCInvocationAssembler` (replaced on 2026-12-11 by the `RPC` message: `NetRPC`, `RPCHandler`, `RPCCall`) | `rpc`: both targets × caller is/isn't authority × every shape; requester gets the mirror once; nested RPC inside a mirrored body is sent; spectator requests dropped |
 | 29 | Relay routing by owner (I) | M `Relay/RelayForwarder` | `relay` (relay + 3 processes): spoofed write not delivered; request only to the owner; mirror to everyone |
 | 30 | Session (C drafts, I rules) | C `Session/NetworkSession`, `SessionPeer`, `SessionPhase`, `SessionController`, events | `session`: Playing at 2 players; killed player loses in 5–6 s (or pauses with window 120); quit → immediate winner; spectator timeout ignored |
 | 31 | Chat + bans (C) | C `Chat/NetworkChat`, `BannedTermsFilter`, `BanRegistry`, events | `chat` via auth server and via relay; banned term → kick + ban entry + not published |
 | 32 | Recorder hooks (I hooks, C recorder/player) | C `Packets/Events/PacketSentEvent`, `PacketExecutedEvent`, `Replay/ReplayRecorder`, `ReplayFile`, `ReplayPlayer` | `replay`: playback reaches the same final state |
-| 33 | Freeze (I) | remove stubs; project `CLAUDE.md` gains "never add a PacketType" | game compiles without stubs; API matches §7 |
+| 33 | Freeze (I) | remove stubs; project `CLAUDE.md` gains "never add a PacketType" (`RPC` was later added as an architectural type, approved by the teacher) | game compiles without stubs; API matches §7 |
 
 ---
 
@@ -709,7 +708,7 @@ HeadlessRunner template: `using (X app = new X(arguments)) { app.Run(); }`, an `
 Never hand-edit `.unity`/`.prefab`/`.asset`/`.meta` or generated project files; Claude writes editor menu tools (precedent: TP2 `Editor/UiFactory.cs`) or `[SerializeField]` code plus a wiring list. Prefabs through `PrefabsRegistryView` from a table; scene UI via `[SerializeField]`. HUD with `TMP_Text.SetText("Ammo {0}", ammo)`; chat log as one `TMP_Text` in a bottom-sticking `ScrollRect` (TP2 patterns). Input through `InputSystem_Actions` `Player` map. Mono stripping disabled or `link.xml`.
 
 ### 9.7 Networking rules (enforced in reviews)
-- **Never add a `PacketType`.** Gameplay data moves only through `[Net]` and `[RPC]`.
+- **Never add a `PacketType`** beyond the architectural ones (now including `RPC`) and the 14 primitives. Gameplay data moves only through `[Net]` and `[RPC]`.
 - Only models are synced; RPCs only on root types; every RPC is `void` with `NoInlining` and validates on the authority using `InvokingClientID`.
 - Sortable (unreliable) only for continuously rewritten values; one-shot values Important or stronger; never assume atomicity across fields.
 - Events carry ids and copied values; authority questions go through `NetworkAuthority` only.
@@ -837,7 +836,7 @@ Two client builds on one PC (ParrelSync stays out of the graded repo); matchmake
 | Struct inside a list updated remotely? | write-back stack in `ReplicationBinder` |
 | Parent and leaf flags differ? | OR along the path, priority table, structural promotion |
 | What do the five tiers mean exactly? | §4.4 table: three channels per connection; retry until ack or close |
-| RPC without an RPC message type? | arguments as primitive messages under `RPC_SEGMENT` + invoke marker with the count |
+| RPC without an RPC message type? | first: arguments as primitive messages under `RPC_SEGMENT` + invoke marker with the count; since 2026-12-11 (the teacher's answer): `RPC` is an architectural message, one packet per call with path, caller and type-tagged arguments |
 | What does Harmony do? | prefix: run, forward or mirror; invocation token for re-entry |
 | Server vs client authority in code? | `NetworkAuthority` only; controllers per local-authority root; same game code everywhere |
 | Who spawns and how do others learn? | registry root (all-int records, state last) → factory → `NetworkObjectSpawnedEvent` → `NetworkViewFactory` |
@@ -875,7 +874,7 @@ Two client builds on one PC (ParrelSync stays out of the graded repo); matchmake
 
 | File | Content |
 |---|---|
-| `CLAUDE.md` | layout, build/deploy commands, SyncLab, "never add a PacketType", ownership split |
+| `CLAUDE.md` | layout, build/deploy commands, SyncLab, "never add a PacketType" (architectural + `RPC` + 14 primitives), ownership split |
 | `Docs/Final/00-Overview.md` | §0–1 with a live status column |
 | `Docs/Final/01-Framework-Audit.md` | §2 with fix status per bug |
 | `Docs/Final/02-Architecture.md` | §3–4, §7 |
@@ -912,7 +911,7 @@ Two client builds on one PC (ParrelSync stays out of the graded repo); matchmake
 - **Criticals are saved and never deleted** (kept per connection; that is the README decision and it stays).
 - When Important and Simple are both set, **Important wins** (tier resolution order fixed; Simple is no longer tested first).
 - Static roots are registered in an **explicit, fixed order** in each composition root (like `Gameplay.RegisterSystems` in IA-P2); dynamically spawned objects get ids from the **`NetworkRegistry`** (renamed from `NetworkObjectRegistry`).
-- `[Net]` and `[RPC]` ids are **`uint`**. Path segments are `uint`; reserved markers sit at the top of the range: `COUNT = uint.MaxValue`, `NULL = uint.MaxValue − 1`, `DIMENSION = uint.MaxValue − 2`, `RPC = uint.MaxValue − 3`; root ids and network ids are `uint` too.
+- `[Net]` and `[RPC]` ids are **`uint`**. Path segments are `uint`; reserved markers sit at the top of the range: `COUNT = uint.MaxValue`, `NULL = uint.MaxValue − 1`, `DIMENSION = uint.MaxValue − 2`; root ids and network ids are `uint` too.
 - **Circular / shared references throw** at scan time (`CircularNetworkReferenceException`) and are logged-and-skipped if they appear at runtime.
 - `CorruptedMessage` is deleted: deserialization becomes `bool TryDeserialize(byte[] data, out NetworkPacket packet)`.
 - Packet layout keeps its structure and gains an **`isEncrypted` byte at position 0**: `[isEncrypted][type][metadata][packetId][clientId][payload][checksum1][checksum2]`; the `Encrypted` metadata flag still drives the sender, the first byte tells the receiver before anything else is parsed.
@@ -928,7 +927,7 @@ Two client builds on one PC (ParrelSync stays out of the graded repo); matchmake
 
 **F10 — NetworkRegistry.** Yes. `NetworkRegistry` is a synced root (id 0) holding one record per spawned object (`networkID`, `typeID`, `ownerClientID`, `state`); the factory reads it to create models and views on every peer.
 
-**F12 — RPCs.** `[RPC(id, RPCTarget, flags)]` on void methods of root models. Harmony patches each with a *prefix* that decides: run here and mirror to everyone, run here only, or forward to the authority and skip the local body. Arguments are walked like fields and sent as primitive messages under the path `[root, RPC, rpcID, callID, argIndex, …]`; a last int message (the invoke marker) carries how many argument messages belong to the call. The receiver collects them (`RPCInvocationAssembler`) and calls the method by reflection once all arrived.
+**F12 — RPCs.** `[RPC(id, RPCTarget, flags)]` on void methods of root models. Harmony patches each with a *prefix* that decides: run here and mirror to everyone, run here only, or forward to the authority and skip the local body. A call travels as one architectural `RPC` message: the path `[root, rpcID]`, a call id, the calling client, whether it is a request or a mirror, and each argument with its type tag. The receiver checks the caller and the authority and calls the method by reflection.
 
 **F13 — Flags.** Every `[Net]`/`[RPC]` carries `PacketMetadata` flags. A leaf's effective flags = OR of its own flags and every ancestor's flags (class notes). The strongest tier wins (Critical > Important+Sortable > Important > Sortable > Simple); Encrypted is kept if anyone set it. Count/null/dimension messages always ride the Important-Sortable stream because a resize must never overtake the elements it governs.
 
@@ -960,7 +959,7 @@ Two client builds on one PC (ParrelSync stays out of the graded repo); matchmake
 - *Root snapshot diff* (`RootSnapshot`): walks a root's fields, compares each leaf's current hash with the hash stored at the last send, and outputs one message per changed leaf (plus count/null messages for collections and references).
 - *Replication inbox* (`ReplicationInbox`): the received primitive messages waiting for the next pull, in arrival order.
 - *Replication binder* (`ReplicationBinder`): applies one message: follows the path from the root, creates missing objects/collections, writes the value, writes structs back to their parents, updates the stored hash so the value is not echoed.
-- *RPC invocation assembler* (`RPCInvocationAssembler`): groups the argument messages of one call, rebuilds the argument array, and invokes the method when the marker says all arrived.
+- *RPC message* (`NetRPC`, `PacketType.RPC`): one `[RPC]` call — path `[root, rpcID]`, call id, caller, request or mirror, type-tagged arguments.
 - *Game MVC:* Model = engine-free classes with `[Net]` fields (`PlayerModel`); Controller = engine-free rule classes (`WeaponControllerArchitecture`) plus Unity classes that need physics/input (`PlayerMotorControllerView`); View = Unity MonoBehaviours that only draw the model (`PlayerView`). Only models are synced; both model and view are created by the network factory.
 
 **4.2 — `NetFieldsCache`.** Reads the `[Net]` fields of a type once (own and base classes, any visibility), checks ids are unique and types supported, and stores the `FieldInfo`s so the diff never calls reflection lookups per frame. **`NetworkAuthority` table** — one service answering "may this peer change root R?" and "may I accept this write from sender S?": server-authority match → the server owns all roots except input roots (owner); client-authority match → the client that spawned a root owns it, the relay owns the framework roots; spectators and replay viewers own nothing.

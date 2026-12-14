@@ -5,6 +5,7 @@ using NetBanana.Connections;
 using NetBanana.Logs;
 using NetBanana.Packets;
 using NetBanana.Replay;
+using NetBanana.RPC;
 using NetBanana.Sync;
 
 namespace NetBanana.Relay
@@ -37,21 +38,11 @@ namespace NetBanana.Relay
 
         internal bool TryForward(ReplicationMessage message)
         {
-            if (!isEnabled || !NetworkAuthority.IsServer)
-                return false;
-
             uint rootID = message.RootID;
 
-            if (NetworkAuthority.AuthorityClientOf(rootID) == Peer.SERVER_CLIENT_ID)
+            if (!TryGetRelayedOwner(rootID, out int ownerClientID))
                 return false;
 
-            if (!NetworkAuthority.IsKnownRoot(rootID))
-            {
-                NetBananaConsole.Warning($"Relay dropped a message for unknown root {rootID}");
-                return true;
-            }
-
-            int ownerClientID = NetworkAuthority.OwnerOf(rootID);
             int authorClientID = message.AuthorClientID;
             bool isFromOwner = authorClientID == ownerClientID;
 
@@ -63,7 +54,7 @@ namespace NetBanana.Relay
                 return true;
             }
 
-            if (message.IsRPC || NetworkAuthority.RestoringClientID == ownerClientID)
+            if (NetworkAuthority.RestoringClientID == ownerClientID)
             {
                 ForwardToClient(message, ownerClientID);
                 return true;
@@ -71,6 +62,41 @@ namespace NetBanana.Relay
 
             NetBananaConsole.Warning($"Relay dropped a write to root {rootID} from client {authorClientID}, owner is {ownerClientID}");
             return true;
+        }
+
+        internal bool TryForward(RPCCall call)
+        {
+            uint rootID = call.RootID;
+
+            if (!TryGetRelayedOwner(rootID, out int ownerClientID))
+                return false;
+
+            if (call.Kind == RPCCallKind.Mirror && call.CallerClientID == ownerClientID)
+            {
+                ForwardToAllExcept(call, ownerClientID);
+                ReplayRecorder.RecordCall(call, NetworkService.Now);
+                return true;
+            }
+
+            if (call.Kind == RPCCallKind.Request)
+            {
+                ForwardToClient(call, ownerClientID);
+                return true;
+            }
+
+            NetBananaConsole.Warning($"Relay dropped a mirror of RPC {call.RPCID} on root {rootID} from client {call.CallerClientID}, owner is {ownerClientID}");
+            return true;
+        }
+
+        private bool TryGetRelayedOwner(uint rootID, out int ownerClientID)
+        {
+            ownerClientID = Peer.SERVER_CLIENT_ID;
+
+            if (!isEnabled || !NetworkAuthority.IsServer)
+                return false;
+
+            ownerClientID = NetworkAuthority.AuthorityClientOf(rootID);
+            return ownerClientID != Peer.SERVER_CLIENT_ID;
         }
 
         private void ForwardToAllExcept(ReplicationMessage message, int excludedClientID)
@@ -88,6 +114,23 @@ namespace NetBanana.Relay
         {
             if (PeerRegistry.TryGetByClient(clientID, out Peer peer))
                 PacketSender.SendReplication(peer, message, message.AuthorClientID);
+        }
+
+        private void ForwardToAllExcept(RPCCall call, int excludedClientID)
+        {
+            PeerRegistry.CollectAdmitted(admittedPeersBuffer);
+
+            for (int i = 0; i < admittedPeersBuffer.Count; i++)
+            {
+                if (admittedPeersBuffer[i].ClientID != excludedClientID)
+                    PacketSender.SendRPC(admittedPeersBuffer[i], call);
+            }
+        }
+
+        private void ForwardToClient(RPCCall call, int clientID)
+        {
+            if (PeerRegistry.TryGetByClient(clientID, out Peer peer))
+                PacketSender.SendRPC(peer, call);
         }
     }
 }

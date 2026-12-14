@@ -10,7 +10,7 @@ namespace NetBanana.Replay
         public const string FILE_EXTENSION = ".nbreplay";
 
         private const string MAGIC = "NBRP";
-        private const int VERSION = 1;
+        private const int VERSION = 2;
 
         private readonly int authority;
         private readonly int transport;

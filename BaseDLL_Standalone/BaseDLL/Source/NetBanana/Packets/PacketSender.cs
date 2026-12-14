@@ -1,7 +1,9 @@
 using ianco99.ToolBox.Services;
 using NetBanana.Connections;
 using NetBanana.Messages;
+using NetBanana.Messages.ArchitecturalTypes;
 using NetBanana.Messages.FundamentalTypes;
+using NetBanana.RPC;
 using NetBanana.Security;
 using NetBanana.Sync;
 using NetBanana.Transport;
@@ -27,6 +29,11 @@ namespace NetBanana.Packets
             Send(peer, packetType, message.Metadata, authorClientID, payload);
         }
 
+        public void SendRPC(Peer peer, RPCCall call)
+        {
+            Send(peer, PacketType.RPC, call.Metadata, call.CallerClientID, new NetRPC(call).Serialize());
+        }
+
         private void Send(Peer peer, PacketType packetType, PacketMetadata metadata, int authorClientID, byte[] payload)
         {
             ITransport transport = NetworkService.Transport;
@@ -36,10 +43,10 @@ namespace NetBanana.Packets
 
             DeliveryTier tier = NetworkPacket.ResolveTier(metadata);
             DeliveryStream stream = NetworkPacket.StreamOf(tier);
-            bool isEncrypted = (metadata & PacketMetadata.Encrypted) != 0 && payload.Length > 0 && NetworkRandomRegistry.IsConfigured(peer.ConnectionID);
+            bool isEncrypted = (metadata & PacketMetadata.Encrypted) != 0 && payload.Length > 0 && packetType.IsSyncMessage &&NetworkRandomRegistry.IsConfigured(peer.ConnectionID);
             uint packetID = peer.DeliveryChannel.TakeNextPacketID(stream);
             byte[] wirePayload = isEncrypted
-                ? NetworkRandomRegistry.Encrypt(peer.ConnectionID, NetworkService.IsServer, stream, packetID, payload)
+                ? NetworkRandomRegistry.Encrypt(peer.ConnectionID, packetType, stream, packetID, payload)
                 : payload;
 
             NetworkPacket packet = new NetworkPacket(isEncrypted, packetType, NetworkPacket.MetadataOf(tier, isEncrypted), packetID, authorClientID, wirePayload);

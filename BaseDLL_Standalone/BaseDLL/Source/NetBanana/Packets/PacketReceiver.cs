@@ -37,6 +37,7 @@ namespace NetBanana.Packets
                 { PacketType.Pong.Value, new PongHandler() },
                 { PacketType.DisconnectNotify.Value, new DisconnectNotifyHandler() },
                 { PacketType.DisconnectTimeout.Value, new DisconnectTimeoutHandler() },
+                { PacketType.RPC.Value, new RPCHandler() },
             };
         }
 
@@ -68,7 +69,17 @@ namespace NetBanana.Packets
 
             if (packet.IsEncrypted)
             {
-                if (!NetworkRandomRegistry.TryDecrypt(peer.ConnectionID, !NetworkService.IsServer, packet.Stream, packet.PacketID, packet.Payload, out byte[] plainPayload))
+                if (NetworkRandomRegistry.HasDiscardedIV(peer.ConnectionID, packet))
+                {
+                    if (packet.Stream != DeliveryStream.Simple)
+                        PacketSender.SendAcknowledge(peer, packet);
+
+                    return;
+                }
+
+                uint firstMissingPacketID = peer.DeliveryChannel.FirstMissingPacketID(packet.Stream);
+
+                if (!NetworkRandomRegistry.TryDecrypt(peer.ConnectionID, packet, firstMissingPacketID, out byte[] plainPayload))
                 {
                     NetBananaConsole.Warning($"Encrypted packet {packet.PacketType} from connection {peer.ConnectionID} could not be decrypted");
                     return;
@@ -81,6 +92,8 @@ namespace NetBanana.Packets
 
             if (peer.DeliveryChannel.Receive(packet, readyPackets))
                 PacketSender.SendAcknowledge(peer, packet);
+
+            NetworkRandomRegistry.ForgetReceivedIVsBefore(peer.ConnectionID, packet.Stream, peer.DeliveryChannel.FirstMissingPacketID(packet.Stream));
 
             for (int i = 0; i < readyPackets.Count; i++)
             {

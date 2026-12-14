@@ -9,7 +9,7 @@ Files: `NetBanana/Packets/NetworkPacket.cs`, `PacketType.cs`, `PacketMetadata.cs
 ```
 
 - `isEncrypted` is the first byte so the receiver knows, before parsing anything else, whether the payload must be decrypted (Reply.txt 4.1).
-- `type` is one of the architectural types (HandshakeClient 0, HandshakeServer 1, Ping 40, Pong 41, DisconnectNotify 50, DisconnectTimeout 51) or one of the 14 primitive `Replicate*` types (201–214). Nothing else exists, and nothing else may be added.
+- `type` is one of the architectural types (HandshakeClient 0, HandshakeServer 1, Ping 40, Pong 41, DisconnectNotify 50, DisconnectTimeout 51, RPC 60) or one of the 14 primitive `Replicate*` types (201–214). Nothing else exists, and nothing else may be added. `RPC` carries one whole `[RPC]` call (`03-RPC.md`).
 - `metadata` is the resolved delivery tier plus `Encrypted`, and `Acknowledge` on acks.
 - `packetID` counts per connection and per stream (below). `clientID` is the author of the content; a server overwrites it with the real client id of the connection it came from.
 - `CorruptedMessage` no longer exists: `NetworkPacket.TryDeserialize(byte[] data, out NetworkPacket packet)` returns false for anything short, malformed or with a wrong checksum, and `PacketReceiver` counts and drops it.

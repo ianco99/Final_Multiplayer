@@ -16,8 +16,12 @@
 
 ## Encryption (Reply.txt 2.3)
 
-- **Keys in a fixed type order (2.3 #2).** It was a bug: keys were generated in the order message classes happened to be constructed, so two peers could derive different keys. Now every connection gets one key derived from its own seed, independent of message types.
+- **Keys in a fixed type order (2.3 #2).** It was a bug: keys were generated in the order message classes happened to be constructed, so two peers could derive different keys. Now `NetworkRandomRegistry.Configure` builds every cipher from the connection seed in a fixed order: direction (from server, then from client), primitive type 201–214 then `RPC`, stream (Simple, Important, ImportantSortable). Each `PacketTypeCipher` gets its own AES key and the seed of its own IV generator. Only `[Net]` writes and `[RPC]` calls (`PacketType.IsSyncMessage`) can be encrypted; the other architectural messages never carry the flag.
 - **Same keys for everyone (2.3 #4).** Partly a feature (a shared seed is how both ends agree), but every client got the same keys from a seed with only 1000 values (`DateTime.UtcNow.Millisecond`), so one client could read another's traffic. Now `NetworkRandomRegistry.CreateConnectionSeed` makes a full-range seed **per connection**, sent in that connection's handshake.
-- **IV memo (2.3 #5).** The old code stored one IV per packet id forever (tens of thousands per match). Now the IV is computed when needed from (seed, direction, stream, packetID).
+- **IV memo (2.3 #5).** The old code stored one IV per packet id forever (tens of thousands per match). Now each packet type has one IV generator per direction and stream, and a packet uses the IV at position `packetID` of its stream (packet IDs count per stream, so a type's generator also skips the IDs of plain packets and other types). Both ends keep a cursor per generator. When packet 5 arrives after 3, the receiver generates the IVs of 4 and 5:
+  - On the Simple stream (Simple, Sortable) the IV of 4 is thrown away, so a late 4 is dropped. Those tiers may lose packets anyway.
+  - On Important and ImportantSortable (and Critical) the receiver keeps the IV of 4 until 4 is decrypted, or until the delivery window passes 4 (4 was plain or of another type). The memo is bounded by the packets in flight.
+  - A repeated packet whose IV is already gone was already decrypted, so it is acked again and dropped. Without that, a copy whose ack was lost would never be acked and the connection would expire.
+  - The sender keeps no IVs: resends reuse the encrypted bytes.
 
 It is obfuscation as taught in class: the seed travels in clear inside the handshake. Say so at the defence.

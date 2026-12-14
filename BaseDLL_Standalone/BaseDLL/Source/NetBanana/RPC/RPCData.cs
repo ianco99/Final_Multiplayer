@@ -5,7 +5,7 @@ using NetBanana.Sync;
 
 namespace NetBanana.RPC
 {
-    internal sealed class RPCDescriptor
+    internal sealed class RPCData
     {
         private readonly MethodInfo method;
         private readonly uint id;
@@ -19,9 +19,8 @@ namespace NetBanana.RPC
         public PacketMetadata Metadata => metadata;
         public Type[] ParameterTypes => parameterTypes;
         public DeliveryTier Tier => NetworkPacket.ResolveTier(metadata);
-        public bool IsImportant => Tier == DeliveryTier.Important || Tier == DeliveryTier.ImportantSortable || Tier == DeliveryTier.Critical;
 
-        public RPCDescriptor(MethodInfo method, uint id, RPCTarget target, PacketMetadata metadata, Type[] parameterTypes)
+        public RPCData(MethodInfo method, uint id, RPCTarget target, PacketMetadata metadata, Type[] parameterTypes)
         {
             this.method = method;
             this.id = id;

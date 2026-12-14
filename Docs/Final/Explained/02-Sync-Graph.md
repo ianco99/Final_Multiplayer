@@ -25,7 +25,6 @@ Every primitive message carries a `uint[]` path: root id, then field ids and ele
 | `COUNT` | `uint.MaxValue` | int: element count of a List / Queue / Stack / Dictionary |
 | `NULL` | `uint.MaxValue − 1` | bool: the reference at this path is null |
 | `DIMENSION` | `uint.MaxValue − 2`, then d | int: length of array dimension d |
-| `RPC` | `uint.MaxValue − 3` | an RPC argument or invoke marker (see `03-RPC.md`) |
 
 A dictionary entry `i` is `[..., i, 0] = key`, `[..., i, 1] = value`.
 

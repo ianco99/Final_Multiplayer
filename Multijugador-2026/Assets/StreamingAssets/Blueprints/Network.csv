@@ -1,2 +1,2 @@
-ID,Ping Interval,Client Timeout,Server Timeout,Sync Tick Rate,Simple Refresh Seconds,Important Give Up Seconds,Server Connect Retry Seconds,Matchmaker Connect Seconds,Pending Root Seconds,Simple RPC Seconds,Minimum Resend Seconds,Chat Chunk Bytes,Chat Chunks Per Tick,Max Chat File Bytes
-Default,1,3,5,30,1,10,30,5,10,1,0.1,96,8,4194304
+ID,Ping Interval,Client Timeout,Server Timeout,Sync Tick Rate,Simple Refresh Seconds,Important Give Up Seconds,Server Connect Retry Seconds,Matchmaker Connect Seconds,Pending Root Seconds,Minimum Resend Seconds,Chat Chunk Bytes,Chat Chunks Per Tick,Max Chat File Bytes
+Default,1,3,5,30,1,10,30,5,10,0.1,96,8,4194304

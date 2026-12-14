@@ -10,6 +10,7 @@ Run from `BaseDLL_Standalone/SyncLab/bin/Debug/net8.0` after `dotnet build Final
 SyncLab.exe --mode unit                       all suites
 SyncLab.exe --mode unit --suite packet-format checksum: every single-bit flip and truncation rejected
 SyncLab.exe --mode unit --suite delivery --seed 7   streams under 20 % loss, 10 % duplicates, reordering
+SyncLab.exe --mode unit --suite encryption --seed 7 IV catch-up (5 after 3), kept IVs, direction and seed separation, tampering, half-encrypted streams under the same loss
 SyncLab.exe --mode unit --suite shapes --seed 13    every [Net] shape, A3.1 shrink/regrow, 300 random rounds
 ```
 

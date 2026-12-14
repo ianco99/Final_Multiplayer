@@ -44,8 +44,8 @@ SyncLab `net-basic` sends 1000 random bytes through the chat and compares them o
 
 "Store all messages and send them again" (Reply.txt F18):
 
-- `ReplayRecorder` stores every primitive message this peer **sent** and **executed** (after decryption and ordering), with time and author. It runs on clients, the relay and the Unity server.
-- `ReplayFile` writes them as `*.nbreplay` (magic `NBRP`, header with authority, transport, players, map, date).
+- `ReplayRecorder` stores every primitive message and every mirrored `RPC` call this peer **sent** and **executed** (after decryption and ordering), with time and author. It runs on clients, the relay and the Unity server.
+- `ReplayFile` writes them as `*.nbreplay` (magic `NBRP`, version 2, header with authority, transport, players, map, date). Version 1 files stored RPCs as primitive argument messages and are rejected.
 - `ReplayPlayer` feeds the records back into the local `ReplicationInbox` at their recorded times. The viewer is a `ReplayViewer`: it accepts every write, sends nothing, and runs only mirrors (recorded requests would otherwise happen twice).
 - The end screen's **Download replay** saves the client's recording to `%USERPROFILE%\Downloads\NetBanana\`; **Watch** in the menu plays a file. Servers save theirs in the matchmaker's `Data/Replays/`.
 

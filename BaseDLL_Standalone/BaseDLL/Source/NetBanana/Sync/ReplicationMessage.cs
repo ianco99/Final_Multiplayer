@@ -33,7 +33,6 @@ namespace NetBanana.Sync
                 return pathKey;
             }
         }
-        public bool IsRPC => path.Length > 1 && path[1] == SyncPath.RPC_SEGMENT;
         public bool IsStructural => path.Length > 1 && (path[path.Length - 1] == SyncPath.NULL_SEGMENT ||
             path[path.Length - 1] == SyncPath.COUNT_SEGMENT || (path.Length > 2 && path[path.Length - 2] == SyncPath.DIMENSION_SEGMENT));
 

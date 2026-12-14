@@ -19,13 +19,13 @@ Composition root `MatchmakerApp`; data in `Data/` next to the exe (`--data` to u
 
 **Spectators.** Purpose `Spectate`: the ticket's `RequestRunningMatches()` RPC fills `runningMatches` with the matches of the client's authority; `RequestSpectate(matchID)` returns that match's address, port and **its transport**. The server admits the client as `Spectator` and pushes the full state.
 
-**Database (O6).** With `Use Database`, `NetworkDatabase` (LiteDB, `Data/NetBanana.db`) holds `bannedTerms`, `bannedUsers` and `replays`. Every access opens a short-lived direct connection and retries while another process holds the file, so the matchmaker and the servers share it safely. `BanRegistry` and the banned-terms filter use it through `ChatModerator.UseStorage` (the ban storage is a strategy: `BanFileStorage` or `BanDatabaseStorage`); `ReplayRecorder.SaveServerReplay` stores each server's replay. A client connects with purpose `BrowseReplays`: `RequestStoredReplays()` fills the ticket's `storedReplays` list and `RequestStoredReplay(id)` streams the file back in Base64 chunks through the `DeliverStoredReplayChunk` mirror, which goes **only** to the ticket's owner; `MatchmakerClient` reassembles it.
+**Database (O6).** With `Use Database`, `NetSystemDatabase` (LiteDB, `Data/NetBanana.db`) holds `bannedTerms`, `bannedUsers` and `replays`. Every access opens a short-lived direct connection and retries while another process holds the file, so the matchmaker and the servers share it safely. `BanRegistry` and the banned-terms filter use it through `ChatModerator.UseStorage` (with a database `BanRegistry` asks it directly; without one it keeps a dictionary that rereads `BannedUsers.txt` on every check, so the matchmaker sees bans written by the servers); `ReplayRecorder.SaveServerReplay` stores each server's replay. A client connects with purpose `BrowseReplays`: `RequestStoredReplays()` fills the ticket's `storedReplays` list and `RequestStoredReplay(id)` streams the file back in Base64 chunks through the `DeliverStoredReplayChunk` mirror, which goes **only** to the ticket's owner; `MatchmakerClient` reassembles it.
 
 ## Servers
 
 | PDF deliverable | Executable |
 |---|---|
-| Authoritative UDP / Steam | the Unity dedicated server build (`Builds/AuthoritativeServer`), transport from `--transport` |
+| Authoritative UDP / Steam | the Unity dedicated server build (`Builds/Matchmaker/Servers/AuthoritativeServer`), transport from `--transport` |
 | Non-authoritative UDP | `RelayServer.Udp.exe` |
 | Non-authoritative Steam | `RelayServer.Steam.exe` |
 

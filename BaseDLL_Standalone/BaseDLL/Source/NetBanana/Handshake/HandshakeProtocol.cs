@@ -73,7 +73,7 @@ namespace NetBanana.Handshake
             PeerRegistry.Admit(peer, clientID, handShake.ClientName, decision.Role);
             PacketSender.SendMessage(peer, new NetHandshakeAcknowledge(true, (int)HandshakeRejectReason.None, clientID,
                 (int)decision.Role, connectionSeed, string.Empty), PacketMetadata.Critical);
-            NetworkRandomRegistry.Configure(peer.ConnectionID, connectionSeed);
+            NetworkRandomRegistry.Configure(peer.ConnectionID, connectionSeed, NetworkService.IsServer);
 
             NetBananaConsole.Log($"Admitted {handShake.ClientName} as client {clientID} ({decision.Role}, purpose {request.Purpose})");
             EventBus.Raise<PeerAdmittedEvent>(peer.ConnectionID, clientID, handShake.ClientName, (int)decision.Role, handShake.Purpose, handShake.MatchID);
@@ -92,7 +92,7 @@ namespace NetBanana.Handshake
                 return;
             }
 
-            NetworkRandomRegistry.Configure(peer.ConnectionID, acknowledge.ConnectionSeed);
+            NetworkRandomRegistry.Configure(peer.ConnectionID, acknowledge.ConnectionSeed, NetworkService.IsServer);
             NetworkService.CompleteHandshake(acknowledge.ClientID, (PeerRole)acknowledge.Role);
             NetBananaConsole.Log($"Handshake accepted, local client id {acknowledge.ClientID}");
             EventBus.Raise<HandshakeAcceptedEvent>(acknowledge.ClientID, acknowledge.Role);

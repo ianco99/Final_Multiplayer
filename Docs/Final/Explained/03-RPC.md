@@ -1,6 +1,6 @@
-# RPCs with Harmony and primitive messages only
+# RPCs with Harmony and one RPC message per call
 
-Files: `NetBanana/RPC/` — `RPCAttribute`, `RPCTarget`, `RPCMapper`, `RPCHarmonyPatch`, `RPCInvocationAssembler`, `RPCDescriptor`.
+Files: `NetBanana/RPC/` — `RPCMapper`, `RPCHarmonyPatch`, `RPCCall`, `RPCCallKind`, `RPCData`; `NetBanana/Messages/` — `ArchitecturalTypes/NetRPC`, `Handlers/RPCHandler`; `NetBanana/Sync/` — `RPCAttribute`, `RPCTarget`, `NetMethodsCache`.
 
 ## Declaring
 
@@ -10,9 +10,18 @@ Files: `NetBanana/RPC/` — `RPCAttribute`, `RPCTarget`, `RPCMapper`, `RPCHarmon
 public void ReceiveDamage(int amount, int attackerClientID)
 ```
 
-- Only `void` instance methods of root models; parameters can be anything `[Net]` can sync; no `ref`/`out`/`in`, no generics, no network objects as parameters (pass their id).
+- Only `void` instance methods of the root class (or its base classes).
+- Parameters must be one of the 14 fundamental types: `sbyte`, `byte`, `short`, `ushort`, `int`, `uint`, `long`, `ulong`, `float`, `double`, `decimal`, `bool`, `char`, `string`. No enums, structs, classes or collections: pass ids and numbers. No `ref`/`out`/`in`, no generics, at most 32 parameters.
 - `NoInlining` is required and checked: an inlined call never reaches the patched method.
-- `RPCMapper.RegisterType` scans each type once (when the factory registers it) and throws on a bad signature.
+- The flags choose how the call travels: `Simple` (discardable), `Sortable`, `Important`, `ImportantSortable`, `Critical`, plus `Encrypted`. With no flags the RPC is `ImportantSortable`.
+
+## Where the reflection lives
+
+The reflection system only holds the roots. `RPCMapper` keeps no method or type tables: it reaches the root through `NetworkFactory` (`TryGetNetworkID` when sending, `TryGetModel` when receiving) and asks `NetMethodsCache` for the root's class.
+
+`NetMethodsCache` is the counterpart of `NetFieldsCache`: the first time it sees a root type it walks the class and its base classes, validates every `[RPC]` method (it throws on a bad signature or a repeated id) and keeps one `RPCData` per method (`MethodInfo`, id, target, flags, parameter types). After that it finds a method by id (receiving) or by `MethodBase` (sending) in that short list.
+
+`RPCMapper.PatchRPCs` runs when the factory registers a type or a model, and patches every RPC of the root type that Harmony has not patched yet.
 
 ## Targets
 
@@ -31,21 +40,41 @@ When a received call is executed, `RPCMapper` arms a one-shot **invocation token
 
 During execution `NetworkAuthority.InvokingClientID` is the author of the call, so bodies can check identity (`ReceiveDamage` requires `attackerClientID == InvokingClientID` for remote callers).
 
-## On the wire (no RPC message type)
+## On the wire: the `RPC` message
 
-Each argument `i` is flattened like a field, as primitive messages under
+An RPC is an architectural message (`PacketType.RPC = 60`, approved by the teacher). Each call is **one** packet; its tier and `Encrypted` flag are the RPC's flags, and the header `clientID` is the caller.
 
 ```
-[rootID, RPC, rpcID, callID, i, ...sub-path]
+int   pathLength = 2
+uint  rootID            path[0]  (root first, then the member, like a field path)
+uint  rpcID             path[1]
+uint  callID            one counter per sender
+int   callerClientID    must equal the header clientID
+byte  kind              0 Request (to the authority), 1 Mirror (from the authority)
+int   argumentCount     at most 32
+per argument:
+  byte  tag             the primitive type of the argument (201–214)
+  value                 the same bytes that type's Replicate* message writes
 ```
 
-and a final int message at `[rootID, RPC, rpcID, callID]` carries how many argument messages belong to the call (the invoke marker). Reliable RPCs travel on the Important-Sortable stream, so arguments always arrive before their marker.
+`NetRPC` writes and reads this layout; the values go through `PrimitiveMessageRegistry`, so the 14 types have a single encoder for fields and for RPCs. Because every argument carries its type, the relay and the replay re-send a call without knowing the method.
 
-`RPCInvocationAssembler` collects the pairs per (author, root, rpc, call), rebuilds the argument array with the same binder used for fields, and calls the method by reflection once the marker says everything arrived. Simple/Sortable calls are all-or-nothing and expire after `Simple RPC Seconds`; a Sortable call older than the last one executed is dropped.
+| Flags | How the call behaves |
+|---|---|
+| `Simple` | may be lost; one packet, so a call arrives whole or not at all |
+| `Sortable` | may be lost; a call older than the last one executed for the same (caller, root, RPC) is dropped |
+| `Important` | resent until acknowledged; calls may run in a different order than they were sent |
+| `ImportantSortable` | resent until acknowledged; calls run in send order |
+| `Critical` | like `ImportantSortable`, sent immediately and kept |
+| `Encrypted` | combines with any of the above; `RPC` has its own keys and IV sequences |
+
+`RPCHandler` loads the message, drops it if it is malformed or if its caller is not the packet's client (a server has already replaced the header id with the connection's real client), and puts an `RPCCall` in the `ReplicationInbox`. Field writes and calls share that queue, so they run in the order they were delivered.
 
 ## Receive checks
 
-- An `Authority` call reaching a peer that is not the authority is dropped and logged.
-- An `Everyone` mirror whose author is not the authority is dropped.
+- A `Request` reaching a peer that is not the root's authority is dropped and logged.
+- A `Mirror` whose caller is not the root's authority, or that reaches the authority itself, is dropped.
+- The arguments must match the method's parameter types exactly (`RPCCall.HasArgumentsOf`).
 - Spectators may only call chat RPCs.
-- Replay viewers run only mirrors, never recorded requests (otherwise a chat line or damage would happen twice).
+- Replay viewers run only mirrors, never recorded requests (otherwise a chat line or damage would happen twice). The recorder stores each executed or sent mirror as its `RPC` message.
+- The relay forwards a request to the root's owner and a mirror from the owner to everyone else, without running either.

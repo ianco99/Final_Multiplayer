@@ -1,6 +1,7 @@
 using ianco99.ToolBox.Events;
 using ianco99.ToolBox.Services;
 using NetBanana.Logs;
+using NetBanana.Messages.ArchitecturalTypes;
 using NetBanana.Messages.FundamentalTypes;
 using NetBanana.Packets;
 using NetBanana.Replay.Events;
@@ -18,6 +19,7 @@ namespace NetBanana.Replay
         private ReplicationInbox ReplicationInbox => ServiceProvider.Instance.GetService<ReplicationInbox>();
         private EventBus EventBus => ServiceProvider.Instance.GetService<EventBus>();
 
+        private readonly NetRPC rpcMessage = new NetRPC();
         private ReplayFile file;
         private int nextRecordIndex;
         private float elapsed;
@@ -61,6 +63,12 @@ namespace NetBanana.Replay
                 ReplayRecord record = file.Records[nextRecordIndex];
                 nextRecordIndex++;
 
+                if (record.PacketType == PacketType.RPC.Value)
+                {
+                    PlayCall(record);
+                    continue;
+                }
+
                 if (!PrimitiveMessageRegistry.TryDecode(new PacketType(record.PacketType), record.Payload, out uint[] path, out object value))
                     continue;
 
@@ -73,6 +81,17 @@ namespace NetBanana.Replay
             isPlaying = false;
             NetBananaConsole.Log("Replay finished");
             EventBus.Raise<ReplayFinishedEvent>();
+        }
+
+        private void PlayCall(ReplayRecord record)
+        {
+            if (!rpcMessage.TryLoadData(record.Payload))
+            {
+                NetBananaConsole.Warning($"Replay record at {record.Time:0.00} s holds a malformed RPC");
+                return;
+            }
+
+            ReplicationInbox.Enqueue(rpcMessage.ToCall(PacketMetadata.ImportantSortable));
         }
     }
 }

@@ -29,8 +29,18 @@ namespace NetBanana.Security
         {
             for (int i = 0; i < data.Length; i++)
             {
-                currentState = (MULTIPLIER * currentState + INCREMENT) % MODULUS;
+                AdvanceState();
                 data[i] = (byte)(currentState >> CHAOTIC_BITS_SHIFT);
+            }
+        }
+
+        public void SkipIVs(uint ivCount)
+        {
+            long skippedStates = (long)ivCount * IV_SIZE;
+
+            for (long i = 0; i < skippedStates; i++)
+            {
+                AdvanceState();
             }
         }
 
@@ -46,6 +56,11 @@ namespace NetBanana.Security
             byte[] iv = new byte[IV_SIZE];
             GetBytes(iv);
             return iv;
+        }
+
+        private void AdvanceState()
+        {
+            currentState = (MULTIPLIER * currentState + INCREMENT) % MODULUS;
         }
     }
 }

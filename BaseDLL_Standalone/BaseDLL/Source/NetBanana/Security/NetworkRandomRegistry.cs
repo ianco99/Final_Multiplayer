@@ -7,19 +7,27 @@ namespace NetBanana.Security
 {
     internal sealed class NetworkRandomRegistry : IService
     {
-        private const int STREAM_SHIFT = 1;
-        private const int PACKET_ID_SHIFT = 3;
         private const int SEED_BYTES = 8;
+        private const int STREAM_COUNT = 3;
 
         public bool IsPersistance => false;
 
         private readonly Dictionary<int, ConnectionCipher> cipherByConnectionID;
+        private readonly List<int> encryptablePacketTypeValues;
         private readonly RandomNumberGenerator seedGenerator;
 
         public NetworkRandomRegistry()
         {
             cipherByConnectionID = new Dictionary<int, ConnectionCipher>();
+            encryptablePacketTypeValues = new List<int>();
             seedGenerator = RandomNumberGenerator.Create();
+
+            for (int packetTypeValue = PacketType.FIRST_PRIMITIVE_VALUE; packetTypeValue <= PacketType.LAST_PRIMITIVE_VALUE; packetTypeValue++)
+            {
+                encryptablePacketTypeValues.Add(packetTypeValue);
+            }
+
+            encryptablePacketTypeValues.Add(PacketType.RPC.Value);
         }
 
         public long CreateConnectionSeed()
@@ -29,46 +37,62 @@ namespace NetBanana.Security
             return System.BitConverter.ToInt64(seedBytes, 0);
         }
 
-        public void Configure(int connectionID, long seed)
+        public void Configure(int connectionID, long seed, bool isServer)
         {
             Remove(connectionID);
 
-            NetworkRandomNumberGenerator keyGenerator = new NetworkRandomNumberGenerator(seed);
+            NetworkRandomNumberGenerator connectionGenerator = new NetworkRandomNumberGenerator(seed);
+            Dictionary<(int packetTypeValue, DeliveryStream stream), PacketTypeCipher> fromServerCipherByTypeAndStream = CreatePacketTypeCiphers(connectionGenerator);
+            Dictionary<(int packetTypeValue, DeliveryStream stream), PacketTypeCipher> fromClientCipherByTypeAndStream = CreatePacketTypeCiphers(connectionGenerator);
+
             Aes aes = Aes.Create();
-            aes.Key = keyGenerator.GetKey();
             aes.Mode = CipherMode.CBC;
             aes.Padding = PaddingMode.PKCS7;
 
-            cipherByConnectionID.Add(connectionID, new ConnectionCipher(seed, aes));
+            ConnectionCipher connectionCipher = isServer
+                ? new ConnectionCipher(aes, fromServerCipherByTypeAndStream, fromClientCipherByTypeAndStream)
+                : new ConnectionCipher(aes, fromClientCipherByTypeAndStream, fromServerCipherByTypeAndStream);
+
+            cipherByConnectionID.Add(connectionID, connectionCipher);
         }
 
         public bool IsConfigured(int connectionID) => cipherByConnectionID.ContainsKey(connectionID);
 
-        public byte[] Encrypt(int connectionID, bool isFromServer, DeliveryStream stream, uint packetID, byte[] payload)
+        public byte[] Encrypt(int connectionID, PacketType packetType, DeliveryStream stream, uint packetID, byte[] payload)
         {
-            ConnectionCipher cipher = cipherByConnectionID[connectionID];
-            byte[] iv = DeriveIV(cipher.seed, isFromServer, stream, packetID);
+            ConnectionCipher connectionCipher = cipherByConnectionID[connectionID];
+            PacketTypeCipher packetTypeCipher = connectionCipher.sendingCipherByTypeAndStream[(packetType.Value, stream)];
+            byte[] iv = packetTypeCipher.TakeSendingIV(packetID);
 
-            using (ICryptoTransform encryptor = cipher.aes.CreateEncryptor(cipher.aes.Key, iv))
+            using (ICryptoTransform encryptor = connectionCipher.aes.CreateEncryptor(packetTypeCipher.Key, iv))
             {
                 return encryptor.TransformFinalBlock(payload, 0, payload.Length);
             }
         }
 
-        public bool TryDecrypt(int connectionID, bool isFromServer, DeliveryStream stream, uint packetID, byte[] payload, out byte[] plainPayload)
+        public bool HasDiscardedIV(int connectionID, NetworkPacket packet)
+        {
+            if (!TryGetReceivingCipher(connectionID, packet, out ConnectionCipher connectionCipher, out PacketTypeCipher packetTypeCipher))
+                return false;
+
+            return packetTypeCipher.HasDiscardedIV(packet.PacketID);
+        }
+
+        public bool TryDecrypt(int connectionID, NetworkPacket packet, uint firstMissingPacketID, out byte[] plainPayload)
         {
             plainPayload = null;
 
-            if (!cipherByConnectionID.TryGetValue(connectionID, out ConnectionCipher cipher))
+            if (!TryGetReceivingCipher(connectionID, packet, out ConnectionCipher connectionCipher, out PacketTypeCipher packetTypeCipher))
                 return false;
 
-            byte[] iv = DeriveIV(cipher.seed, isFromServer, stream, packetID);
+            if (!packetTypeCipher.TryTakeReceivingIV(packet.PacketID, firstMissingPacketID, out byte[] iv))
+                return false;
 
             try
             {
-                using (ICryptoTransform decryptor = cipher.aes.CreateDecryptor(cipher.aes.Key, iv))
+                using (ICryptoTransform decryptor = connectionCipher.aes.CreateDecryptor(packetTypeCipher.Key, iv))
                 {
-                    plainPayload = decryptor.TransformFinalBlock(payload, 0, payload.Length);
+                    plainPayload = decryptor.TransformFinalBlock(packet.Payload, 0, packet.Payload.Length);
                 }
             }
             catch (CryptographicException)
@@ -76,7 +100,37 @@ namespace NetBanana.Security
                 return false;
             }
 
+            packetTypeCipher.ForgetIV(packet.PacketID);
             return true;
+        }
+
+        public void ForgetReceivedIVsBefore(int connectionID, DeliveryStream stream, uint firstMissingPacketID)
+        {
+            if (stream == DeliveryStream.Simple)
+                return;
+
+            if (!cipherByConnectionID.TryGetValue(connectionID, out ConnectionCipher connectionCipher))
+                return;
+
+            for (int i = 0; i < encryptablePacketTypeValues.Count; i++)
+            {
+                connectionCipher.receivingCipherByTypeAndStream[(encryptablePacketTypeValues[i], stream)].ForgetIVsBefore(firstMissingPacketID);
+            }
+        }
+
+        public int SavedIVCount(int connectionID)
+        {
+            if (!cipherByConnectionID.TryGetValue(connectionID, out ConnectionCipher connectionCipher))
+                return 0;
+
+            int savedIVCount = 0;
+
+            foreach (PacketTypeCipher packetTypeCipher in connectionCipher.receivingCipherByTypeAndStream.Values)
+            {
+                savedIVCount += packetTypeCipher.SavedIVCount;
+            }
+
+            return savedIVCount;
         }
 
         public void Remove(int connectionID)
@@ -98,27 +152,47 @@ namespace NetBanana.Security
             cipherByConnectionID.Clear();
         }
 
-        private static byte[] DeriveIV(long seed, bool isFromServer, DeliveryStream stream, uint packetID)
+        private Dictionary<(int packetTypeValue, DeliveryStream stream), PacketTypeCipher> CreatePacketTypeCiphers(NetworkRandomNumberGenerator connectionGenerator)
         {
-            long directionBits = isFromServer ? 1L : 0L;
-            long streamBits = (long)stream << STREAM_SHIFT;
-            long packetBits = (long)packetID << PACKET_ID_SHIFT;
-            //TODO: Preguntarle a Lean 
-            //Ahora genero un IV nuevo por paquete, usando la seed y otras mascaras. Esto resuelve el problema de IV tracking
-            //frente a packet loss
-            NetworkRandomNumberGenerator ivGenerator = new NetworkRandomNumberGenerator(seed ^ directionBits ^ streamBits ^ packetBits);
-            return ivGenerator.GetIV();
+            Dictionary<(int packetTypeValue, DeliveryStream stream), PacketTypeCipher> cipherByTypeAndStream = new Dictionary<(int packetTypeValue, DeliveryStream stream), PacketTypeCipher>();
+            byte[] ivSeedBuffer = new byte[SEED_BYTES];
+
+            for (int i = 0; i < encryptablePacketTypeValues.Count; i++)
+            {
+                for (int streamValue = 0; streamValue < STREAM_COUNT; streamValue++)
+                {
+                    DeliveryStream stream = (DeliveryStream)streamValue;
+                    byte[] key = connectionGenerator.GetKey();
+                    long ivSeed = connectionGenerator.GetLong(ivSeedBuffer);
+                    cipherByTypeAndStream.Add((encryptablePacketTypeValues[i], stream), new PacketTypeCipher(key, ivSeed, stream != DeliveryStream.Simple));
+                }
+            }
+
+            return cipherByTypeAndStream;
+        }
+
+        private bool TryGetReceivingCipher(int connectionID, NetworkPacket packet, out ConnectionCipher connectionCipher, out PacketTypeCipher packetTypeCipher)
+        {
+            packetTypeCipher = null;
+
+            if (!cipherByConnectionID.TryGetValue(connectionID, out connectionCipher))
+                return false;
+
+            return connectionCipher.receivingCipherByTypeAndStream.TryGetValue((packet.PacketType.Value, packet.Stream), out packetTypeCipher);
         }
 
         private readonly struct ConnectionCipher
         {
-            public readonly long seed;
             public readonly Aes aes;
+            public readonly Dictionary<(int packetTypeValue, DeliveryStream stream), PacketTypeCipher> sendingCipherByTypeAndStream;
+            public readonly Dictionary<(int packetTypeValue, DeliveryStream stream), PacketTypeCipher> receivingCipherByTypeAndStream;
 
-            public ConnectionCipher(long seed, Aes aes)
+            public ConnectionCipher(Aes aes, Dictionary<(int packetTypeValue, DeliveryStream stream), PacketTypeCipher> sendingCipherByTypeAndStream,
+                Dictionary<(int packetTypeValue, DeliveryStream stream), PacketTypeCipher> receivingCipherByTypeAndStream)
             {
-                this.seed = seed;
                 this.aes = aes;
+                this.sendingCipherByTypeAndStream = sendingCipherByTypeAndStream;
+                this.receivingCipherByTypeAndStream = receivingCipherByTypeAndStream;
             }
         }
     }

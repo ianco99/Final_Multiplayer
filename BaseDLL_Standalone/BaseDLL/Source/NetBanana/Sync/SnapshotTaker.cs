@@ -35,8 +35,6 @@ namespace NetBanana.Sync
         private uint nextStaticRootID;
         private float secondsSinceSync;
 
-        public RootSnapshot RootSnapshot => rootSnapshot;
-        public ReplicationBinder ReplicationBinder => replicationBinder;
         public IReadOnlyList<uint> RootIDs => rootIDs;
 
         public SnapshotTaker()
@@ -116,9 +114,12 @@ namespace NetBanana.Sync
 
         public void Pull(float now)
         {
-            while (ReplicationInbox.TryDequeue(out ReplicationMessage message))
+            while (ReplicationInbox.TryDequeue(out InboxEntry entry))
             {
-                Route(message, now);
+                if (entry.IsCall)
+                    RouteCall(entry.Call);
+                else
+                    Route(entry.Replication, now);
             }
 
             ExpirePending(now);
@@ -226,12 +227,6 @@ namespace NetBanana.Sync
             if (RelayForwarder.TryForward(message))
                 return;
 
-            if (message.IsRPC)
-            {
-                RPCMapper.OnReplicationReceived(message, now);
-                return;
-            }
-
             if (!rootByID.TryGetValue(message.RootID, out SyncRoot syncRoot))
             {
                 AddPending(message, now);
@@ -239,6 +234,14 @@ namespace NetBanana.Sync
             }
 
             ApplyIncomingWrite(message, syncRoot);
+        }
+
+        private void RouteCall(RPCCall call)
+        {
+            if (RelayForwarder.TryForward(call))
+                return;
+
+            RPCMapper.OnCallReceived(call);
         }
 
         private void ApplyIncomingWrite(ReplicationMessage message, SyncRoot syncRoot)

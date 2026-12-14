@@ -104,6 +104,7 @@ namespace NetBanana
             ServiceProvider.Instance.AddService<PingMonitor>(new PingMonitor());
             ServiceProvider.Instance.AddService<NetworkAuthorityRegistry>(new NetworkAuthorityRegistry());
             ServiceProvider.Instance.AddService<NetFieldsCache>(new NetFieldsCache());
+            ServiceProvider.Instance.AddService<NetMethodsCache>(new NetMethodsCache());
             ServiceProvider.Instance.AddService<ReplicationInbox>(new ReplicationInbox());
             ServiceProvider.Instance.AddService<SnapshotTaker>(new SnapshotTaker());
             ServiceProvider.Instance.AddService<RPCMapper>(new RPCMapper());
@@ -213,7 +214,6 @@ namespace NetBanana
 
             SnapshotTaker.Pull(now);
             NetworkFactory.Reconcile();
-            RPCMapper.Tick(now);
         }
 
         public void PushNetwork(float deltaTime)

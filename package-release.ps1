@@ -39,8 +39,8 @@ Publish-ConsoleApp (Join-Path $repository 'RelayServer\RelayServer.Steam\RelaySe
 
 $authoritativeUdp = Join-Path $staging '3-ServidorAutoritativoUDP'
 $authoritativeSteam = Join-Path $staging '5-ServidorAutoritativoSteam'
-Copy-Folder (Join-Path $unityBuilds 'AuthoritativeServer') $authoritativeUdp
-Copy-Folder (Join-Path $unityBuilds 'AuthoritativeServer') $authoritativeSteam
+Copy-Folder (Join-Path $unityBuilds 'Matchmaker\Servers\AuthoritativeServer') $authoritativeUdp
+Copy-Folder (Join-Path $unityBuilds 'Matchmaker\Servers\AuthoritativeServer') $authoritativeSteam
 
 Copy-Folder (Join-Path $unityBuilds 'ClientClientAuthoritative') (Join-Path $staging '7-ClienteAutoritativo')
 Copy-Folder (Join-Path $unityBuilds 'ClientServerAuthoritative') (Join-Path $staging '8-ClienteNoAutoritativo')

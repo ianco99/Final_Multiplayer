@@ -159,16 +159,27 @@ namespace NetBanana.Packets
         {
             PacketMetadata metadata;
 
-            if (tier == DeliveryTier.Critical)
-                metadata = PacketMetadata.Critical;
-            else if (tier == DeliveryTier.ImportantSortable)
-                metadata = PacketMetadata.ImportantSortable;
-            else if (tier == DeliveryTier.Important)
-                metadata = PacketMetadata.Important;
-            else if (tier == DeliveryTier.Sortable)
-                metadata = PacketMetadata.Sortable;
-            else
-                metadata = PacketMetadata.Simple;
+            switch (tier)
+            {
+                case DeliveryTier.Simple:
+                    metadata = PacketMetadata.Simple;
+                    break;
+                case DeliveryTier.Sortable:
+                    metadata = PacketMetadata.Sortable;
+                    break;
+                case DeliveryTier.Important:
+                    metadata = PacketMetadata.Important;
+                    break;
+                case DeliveryTier.ImportantSortable:
+                    metadata = PacketMetadata.ImportantSortable;
+                    break;
+                case DeliveryTier.Critical:
+                    metadata = PacketMetadata.Critical;
+                    break;
+                default:
+                    metadata = PacketMetadata.Simple;
+                    break;
+            }
 
             if (isEncrypted)
                 metadata |= PacketMetadata.Encrypted;

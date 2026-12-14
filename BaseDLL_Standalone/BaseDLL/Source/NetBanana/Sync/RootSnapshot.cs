@@ -41,19 +41,6 @@ namespace NetBanana.Sync
             Diff(rootID, root, new Node(), 0f, 0f, output);
         }
 
-        public void CollectValue(uint[] pathPrefix, object value, Type declaredType, PacketMetadata metadata, List<ReplicationMessage> output)
-        {
-            Begin(output, 0f, 0f);
-
-            for (int i = 0; i < pathPrefix.Length; i++)
-            {
-                path.Add(pathPrefix[i]);
-            }
-
-            WalkValue(value, declaredType, new Node(), metadata, false);
-            End();
-        }
-
         private void Begin(List<ReplicationMessage> output, float now, float refreshSeconds)
         {
             this.output = output;

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using ianco99.ToolBox.Services;
 using NetBanana.Packets;
 
@@ -56,9 +57,36 @@ namespace NetBanana.Messages.FundamentalTypes
             if (!messageByPacketType.TryGetValue(packetType.Value, out NetReplicate message))
                 return false;
 
-            message.LoadData(payload);
+            if (!message.TryLoadData(payload))
+                return false;
+
             path = message.Path;
             value = message.Value;
+            return true;
+        }
+
+        public void WriteTaggedValue(BinaryWriter writer, object value, Type valueType)
+        {
+            if (!messageByValueType.TryGetValue(valueType, out NetReplicate message))
+                throw new ArgumentException($"{valueType.Name} has no primitive message");
+
+            writer.Write((byte)message.PacketType.Value);
+            message.WriteArgument(writer, value);
+        }
+
+        public bool TryReadTaggedValue(BinaryReader reader, out object value, out Type valueType)
+        {
+            int packetTypeValue = reader.ReadByte();
+
+            if (!messageByPacketType.TryGetValue(packetTypeValue, out NetReplicate message))
+            {
+                value = null;
+                valueType = null;
+                return false;
+            }
+
+            value = message.ReadArgument(reader);
+            valueType = message.ValueType;
             return true;
         }
 

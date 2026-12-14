@@ -68,13 +68,13 @@ namespace Matchmaker.Matchmaking
             if (!TicketRegistry.TryGet(storedReplaysRequestedEvent.clientID, out MatchmakerTicket ticket))
                 return;
 
-            if (!ServiceProvider.Instance.ContainsService<NetworkDatabase>())
+            if (!ServiceProvider.Instance.ContainsService<NetSystemDatabase>())
             {
                 ticket.SetRejected("This matchmaker has no replay database");
                 return;
             }
 
-            ServiceProvider.Instance.GetService<NetworkDatabase>().CollectReplays(replayEntries);
+            ServiceProvider.Instance.GetService<NetSystemDatabase>().CollectReplays(replayEntries);
             storedReplayInfos.Clear();
 
             for (int i = 0; i < replayEntries.Count; i++)
@@ -92,10 +92,10 @@ namespace Matchmaker.Matchmaking
             int clientID = storedReplayRequestedEvent.clientID;
             int replayID = storedReplayRequestedEvent.replayID;
 
-            if (!TicketRegistry.TryGet(clientID, out MatchmakerTicket ticket) || !ServiceProvider.Instance.ContainsService<NetworkDatabase>())
+            if (!TicketRegistry.TryGet(clientID, out MatchmakerTicket ticket) || !ServiceProvider.Instance.ContainsService<NetSystemDatabase>())
                 return;
 
-            if (!ServiceProvider.Instance.GetService<NetworkDatabase>().TryLoadReplay(replayID, out byte[] data))
+            if (!ServiceProvider.Instance.GetService<NetSystemDatabase>().TryLoadReplay(replayID, out byte[] data))
             {
                 ticket.SetRejected($"Replay {replayID} does not exist");
                 return;

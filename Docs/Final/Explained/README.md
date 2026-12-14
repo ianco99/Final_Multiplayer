@@ -6,7 +6,7 @@ Written for Ian to study the code that was implemented on branch `final`. Each f
 |---|---|
 | `01-Packets-And-Delivery.md` | packet layout with the `isEncrypted` byte, `TryDeserialize`, checksums (F5, O1), the three delivery streams and Critical (F2, 2.2 #10, #11) |
 | `02-Sync-Graph.md` | roots, `NetFieldsCache`, paths and markers, root snapshot diff, replication inbox and binder, flags (F13, §3, 4.2, 2.4 #6, #8) |
-| `03-RPC.md` | Harmony prefix, targets, invocation token, RPCs as primitive messages, `RPCInvocationAssembler` (F12, 2.5) |
+| `03-RPC.md` | Harmony prefix, targets, invocation token, the `RPC` message (path, caller, kind, type-tagged arguments), `RPCHandler` (F12, 2.5) |
 | `04-Factory-Authority.md` | `NetworkRegistry`, `NetworkFactory`, model + view creation, the `NetworkAuthority` table (F10, 4.2) |
 | `05-Session-Chat-Replay.md` | session phases and winner, ping timeouts, disconnects, chat moderation and bans (F19), replay (F18) |
 | `06-Matchmaker-Servers-Steam.md` | matchmaker protocol, queues, launching and closing servers, spectators (O4), relay, Steam transport |
