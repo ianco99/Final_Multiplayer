@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Threading;
 
@@ -17,11 +18,11 @@ namespace NetBanana.Transport
 
         private readonly ConcurrentQueue<TransportEvent> incomingEvents;
         private readonly Dictionary<IPEndPoint, int> connectionIDByEndPoint;
-        private readonly Dictionary<int, IPEndPoint> endPointByConnectionID;
+        private readonly Dictionary<int, UdpRoute> routeByConnectionID;
+        private readonly List<Socket> sockets;
+        private readonly List<Thread> receiveThreads;
         private readonly object connectionsLock;
 
-        private Socket socket;
-        private Thread receiveThread;
         private volatile bool isRunning;
         private bool isServer;
         private int nextConnectionID;
@@ -33,7 +34,9 @@ namespace NetBanana.Transport
         {
             incomingEvents = new ConcurrentQueue<TransportEvent>();
             connectionIDByEndPoint = new Dictionary<IPEndPoint, int>();
-            endPointByConnectionID = new Dictionary<int, IPEndPoint>();
+            routeByConnectionID = new Dictionary<int, UdpRoute>();
+            sockets = new List<Socket>();
+            receiveThreads = new List<Thread>();
             connectionsLock = new object();
         }
 
@@ -41,21 +44,26 @@ namespace NetBanana.Transport
         {
             isServer = true;
             nextConnectionID = SERVER_CONNECTION_ID + 1;
-            CreateSocket(new IPEndPoint(IPAddress.Any, port));
+            List<IPAddress> localAddresses = CollectLocalAddresses();
+
+            for (int i = 0; i < localAddresses.Count; i++)
+            {
+                CreateSocket(new IPEndPoint(localAddresses[i], port));
+            }
+
             StartReceiving();
         }
 
         public void Connect(string address, int port)
         {
             isServer = false;
-            CreateSocket(new IPEndPoint(IPAddress.Any, 0));
-
+            Socket clientSocket = CreateSocket(new IPEndPoint(IPAddress.Any, 0));
             IPEndPoint serverEndPoint = new IPEndPoint(ResolveAddress(address), port);
 
             lock (connectionsLock)
             {
                 connectionIDByEndPoint.Add(serverEndPoint, SERVER_CONNECTION_ID);
-                endPointByConnectionID.Add(SERVER_CONNECTION_ID, serverEndPoint);
+                routeByConnectionID.Add(SERVER_CONNECTION_ID, new UdpRoute(serverEndPoint, clientSocket));
             }
 
             incomingEvents.Enqueue(new TransportEvent(TransportEventKind.Connected, SERVER_CONNECTION_ID, null));
@@ -64,16 +72,16 @@ namespace NetBanana.Transport
 
         public void Send(int connectionID, byte[] data)
         {
-            IPEndPoint endPoint;
+            UdpRoute route;
 
             lock (connectionsLock)
             {
-                if (!endPointByConnectionID.TryGetValue(connectionID, out endPoint))
+                if (!routeByConnectionID.TryGetValue(connectionID, out route))
                     return;
             }
 
-            if (socket != null)
-                socket.SendTo(data, endPoint);
+            if (isRunning)
+                route.localSocket.SendTo(data, route.remoteEndPoint);
         }
 
         public void Disconnect(int connectionID)
@@ -82,12 +90,12 @@ namespace NetBanana.Transport
 
             lock (connectionsLock)
             {
-                wasConnected = endPointByConnectionID.TryGetValue(connectionID, out IPEndPoint endPoint);
+                wasConnected = routeByConnectionID.TryGetValue(connectionID, out UdpRoute route);
 
                 if (wasConnected)
                 {
-                    endPointByConnectionID.Remove(connectionID);
-                    connectionIDByEndPoint.Remove(endPoint);
+                    routeByConnectionID.Remove(connectionID);
+                    connectionIDByEndPoint.Remove(route.remoteEndPoint);
                 }
             }
 
@@ -107,38 +115,47 @@ namespace NetBanana.Transport
         {
             isRunning = false;
 
-            if (socket != null)
+            for (int i = 0; i < sockets.Count; i++)
             {
-                socket.Close();
-                socket = null;
+                sockets[i].Close();
             }
 
-            if (receiveThread != null)
+            for (int i = 0; i < receiveThreads.Count; i++)
             {
-                receiveThread.Join(THREAD_JOIN_MILLISECONDS);
-                receiveThread = null;
+                receiveThreads[i].Join(THREAD_JOIN_MILLISECONDS);
             }
+
+            sockets.Clear();
+            receiveThreads.Clear();
         }
 
-        private void CreateSocket(IPEndPoint localEndPoint)
+        private Socket CreateSocket(IPEndPoint localEndPoint)
         {
-            socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+            Socket localSocket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
 
             if (Environment.OSVersion.Platform == PlatformID.Win32NT)
-                socket.IOControl((IOControlCode)SIO_UDP_CONNRESET, new byte[] { 0, 0, 0, 0 }, null);
+                localSocket.IOControl((IOControlCode)SIO_UDP_CONNRESET, new byte[] { 0, 0, 0, 0 }, null);
 
-            socket.Bind(localEndPoint);
+            localSocket.Bind(localEndPoint);
+            sockets.Add(localSocket);
+            return localSocket;
         }
 
         private void StartReceiving()
         {
             isRunning = true;
-            receiveThread = new Thread(ReceiveLoop);
-            receiveThread.IsBackground = true;
-            receiveThread.Start();
+
+            for (int i = 0; i < sockets.Count; i++)
+            {
+                Socket localSocket = sockets[i];
+                Thread receiveThread = new Thread(() => ReceiveLoop(localSocket));
+                receiveThread.IsBackground = true;
+                receiveThreads.Add(receiveThread);
+                receiveThread.Start();
+            }
         }
 
-        private void ReceiveLoop()
+        private void ReceiveLoop(Socket localSocket)
         {
             byte[] buffer = new byte[RECEIVE_BUFFER_SIZE];
 
@@ -149,7 +166,7 @@ namespace NetBanana.Transport
 
                 try
                 {
-                    receivedBytes = socket.ReceiveFrom(buffer, ref remoteEndPoint);
+                    receivedBytes = localSocket.ReceiveFrom(buffer, ref remoteEndPoint);
                 }
                 catch (SocketException)
                 {
@@ -165,11 +182,11 @@ namespace NetBanana.Transport
 
                 byte[] data = new byte[receivedBytes];
                 Buffer.BlockCopy(buffer, 0, data, 0, receivedBytes);
-                EnqueueData((IPEndPoint)remoteEndPoint, data);
+                EnqueueData(localSocket, (IPEndPoint)remoteEndPoint, data);
             }
         }
 
-        private void EnqueueData(IPEndPoint remoteEndPoint, byte[] data)
+        private void EnqueueData(Socket localSocket, IPEndPoint remoteEndPoint, byte[] data)
         {
             int connectionID;
             bool isNewConnection = false;
@@ -184,7 +201,7 @@ namespace NetBanana.Transport
                     connectionID = nextConnectionID;
                     nextConnectionID++;
                     connectionIDByEndPoint.Add(remoteEndPoint, connectionID);
-                    endPointByConnectionID.Add(connectionID, remoteEndPoint);
+                    routeByConnectionID.Add(connectionID, new UdpRoute(remoteEndPoint, localSocket));
                     isNewConnection = true;
                 }
             }
@@ -193,6 +210,29 @@ namespace NetBanana.Transport
                 incomingEvents.Enqueue(new TransportEvent(TransportEventKind.Connected, connectionID, null));
 
             incomingEvents.Enqueue(new TransportEvent(TransportEventKind.Data, connectionID, data));
+        }
+
+        private static List<IPAddress> CollectLocalAddresses()
+        {
+            List<IPAddress> localAddresses = new List<IPAddress>();
+            NetworkInterface[] networkInterfaces = NetworkInterface.GetAllNetworkInterfaces();
+
+            for (int i = 0; i < networkInterfaces.Length; i++)
+            {
+                if (networkInterfaces[i].OperationalStatus != OperationalStatus.Up)
+                    continue;
+
+                foreach (UnicastIPAddressInformation unicastAddress in networkInterfaces[i].GetIPProperties().UnicastAddresses)
+                {
+                    if (unicastAddress.Address.AddressFamily == AddressFamily.InterNetwork && !localAddresses.Contains(unicastAddress.Address))
+                        localAddresses.Add(unicastAddress.Address);
+                }
+            }
+
+            if (!localAddresses.Contains(IPAddress.Loopback))
+                localAddresses.Add(IPAddress.Loopback);
+
+            return localAddresses;
         }
 
         private static IPAddress ResolveAddress(string address)
@@ -209,6 +249,18 @@ namespace NetBanana.Transport
             }
 
             throw new ArgumentException($"Cannot resolve an IPv4 address for {address}");
+        }
+
+        private readonly struct UdpRoute
+        {
+            public readonly IPEndPoint remoteEndPoint;
+            public readonly Socket localSocket;
+
+            public UdpRoute(IPEndPoint remoteEndPoint, Socket localSocket)
+            {
+                this.remoteEndPoint = remoteEndPoint;
+                this.localSocket = localSocket;
+            }
         }
     }
 }
