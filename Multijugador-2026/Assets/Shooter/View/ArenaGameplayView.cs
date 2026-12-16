@@ -113,7 +113,7 @@ namespace Shooter.View
             }
             else if (ClientSession.HasPendingMatch)
             {
-                gameplay.StartClient(ClientSession.CreateGameServerSettings(), ClientSession.MapID);
+                gameplay.StartClient(ClientSession.CreateGameServerSettings(), ClientSession.MapID, ClientSession.CriticalVaultFolder);
             }
             else
             {

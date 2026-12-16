@@ -25,6 +25,7 @@ using NetBanana.Security;
 using NetBanana.Session;
 using NetBanana.Sync;
 using NetBanana.Transport;
+using NetBanana.Vault;
 
 namespace NetBanana
 {
@@ -55,6 +56,7 @@ namespace NetBanana
         private ChatModerator ChatModerator => ServiceProvider.Instance.GetService<ChatModerator>();
         private ReplayRecorder ReplayRecorder => ServiceProvider.Instance.GetService<ReplayRecorder>();
         private ChatFileUploader ChatFileUploader => ServiceProvider.Instance.GetService<ChatFileUploader>();
+        private CriticalVault CriticalVault => ServiceProvider.Instance.GetService<CriticalVault>();
 
         private readonly NetworkSettings settings;
         private readonly List<TransportEvent> transportEvents;
@@ -116,9 +118,11 @@ namespace NetBanana
             ServiceProvider.Instance.AddService<ChatModerator>(new ChatModerator());
             ServiceProvider.Instance.AddService<ChatFileStore>(new ChatFileStore());
             ServiceProvider.Instance.AddService<ChatFileUploader>(new ChatFileUploader());
+            ServiceProvider.Instance.AddService<CriticalVault>(new CriticalVault());
             ServiceProvider.Instance.AddService<SessionController>(new SessionController());
 
             NetworkFactory.Init();
+            CriticalVault.Init();
             session = new NetworkSession();
             NetworkFactory.RegisterStaticModel(session);
             chat = new NetworkChat();
@@ -331,6 +335,7 @@ namespace NetBanana
         public void Dispose()
         {
             Disconnect(isServer ? DisconnectReason.ServerShutdown : DisconnectReason.Quit);
+            CriticalVault.Dispose();
             SessionController.Dispose();
         }
 

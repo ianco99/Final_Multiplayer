@@ -66,7 +66,7 @@ namespace SyncLab.Network
 
         public void Connect(NetworkStartSettings startSettings, string mapID)
         {
-            gameplay.StartClient(startSettings, mapID);
+            gameplay.StartClient(startSettings, mapID, string.Empty);
         }
 
         public void MoveTo(float targetX, float targetZ)

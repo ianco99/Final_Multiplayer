@@ -13,6 +13,7 @@ using NetBanana.Logs;
 using NetBanana.Matchmaking;
 using NetBanana.Replay;
 using NetBanana.Session;
+using NetBanana.Vault;
 using Shooter.Architecture.Controllers;
 using Shooter.Architecture.Data;
 
@@ -29,6 +30,7 @@ namespace Shooter.Architecture.Gameplay
         private ChatModerator ChatModerator => ServiceProvider.Instance.GetService<ChatModerator>();
         private SessionController SessionController => ServiceProvider.Instance.GetService<SessionController>();
         private ReplayRecorder ReplayRecorder => ServiceProvider.Instance.GetService<ReplayRecorder>();
+        private CriticalVault CriticalVault => ServiceProvider.Instance.GetService<CriticalVault>();
         private GameTables GameTables => ServiceProvider.Instance.GetService<GameTables>();
         private PlayerRoster PlayerRoster => ServiceProvider.Instance.GetService<PlayerRoster>();
 
@@ -84,14 +86,16 @@ namespace Shooter.Architecture.Gameplay
 
             HandshakeProtocol.SetPolicy(new SessionHandshakePolicy(NetworkAuthorityMode.ServerAuthoritative));
             ChatModerator.UseStorage(arguments);
+            CriticalVault.SetFolder(arguments.CriticalVaultFolder);
             SessionController.Configure(expectedPlayers, arguments.PlayerNames, arguments.ReconnectWindowSeconds, arguments.MatchEndGraceSeconds, mapID);
             NetworkService.StartServer(NetworkStartSettings.ForServer(arguments.Transport, arguments.Port, NetworkAuthorityMode.ServerAuthoritative));
             NetBananaConsole.Log($"Authoritative server for match {arguments.MatchID} on port {arguments.Port} over {arguments.Transport}, map {mapID}");
         }
 
-        public void StartClient(NetworkStartSettings startSettings, string mapID)
+        public void StartClient(NetworkStartSettings startSettings, string mapID, string criticalVaultFolder)
         {
             SetMatch(mapID, startSettings.Authority, (int)startSettings.Transport);
+            CriticalVault.SetFolder(criticalVaultFolder);
             NetworkService.StartClient(startSettings);
         }
 

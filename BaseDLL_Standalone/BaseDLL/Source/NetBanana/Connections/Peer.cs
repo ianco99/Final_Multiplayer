@@ -1,13 +1,21 @@
+using System;
+using System.Collections.Generic;
+using ianco99.ToolBox.Events;
+using ianco99.ToolBox.Services;
+using NetBanana.Connections.Events;
+using NetBanana.Packets;
 using NetBanana.Packets.Delivery;
 
 namespace NetBanana.Connections
 {
-    public sealed class Peer
+    public sealed class Peer : IDisposable
     {
         public const int SERVER_CLIENT_ID = -1;
         public const int UNASSIGNED_CLIENT_ID = -2;
 
         private const float INITIAL_ROUND_TRIP_SECONDS = 0.1f;
+
+        private EventBus EventBus => ServiceProvider.Instance.GetService<EventBus>();
 
         //Local connection map
         private readonly int connectionID;
@@ -64,6 +72,23 @@ namespace NetBanana.Connections
         public void SetRoundTrip(float seconds)
         {
             roundTripSeconds = seconds;
+        }
+
+        public void Dispose()
+        {
+            if (!ServiceProvider.Instance.ContainsService<EventBus>())
+                return;
+
+            IReadOnlyList<NetworkPacket> savedCriticals = deliveryChannel.SavedCriticals;
+            List<CriticalPacketRecord> criticalPackets = new List<CriticalPacketRecord>(savedCriticals.Count);
+
+            for (int i = 0; i < savedCriticals.Count; i++)
+            {
+                NetworkPacket savedCritical = savedCriticals[i];
+                criticalPackets.Add(new CriticalPacketRecord(savedCritical.PacketID, savedCritical.PacketType.Value, savedCritical.ClientID, savedCritical.Payload));
+            }
+
+            EventBus.Raise<PeerDisposedEvent>(connectionID, clientID, name, criticalPackets);
         }
     }
 }

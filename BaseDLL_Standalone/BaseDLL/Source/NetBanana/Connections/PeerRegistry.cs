@@ -51,6 +51,7 @@ namespace NetBanana.Connections
             if (removedPeer.IsAdmitted && peerByClientID.TryGetValue(removedPeer.ClientID, out Peer clientPeer) && clientPeer == removedPeer)
                 peerByClientID.Remove(removedPeer.ClientID);
 
+            removedPeer.Dispose();
             return true;
         }
 
@@ -67,6 +68,11 @@ namespace NetBanana.Connections
 
         public void Clear()
         {
+            for (int i = 0; i < peers.Count; i++)
+            {
+                peers[i].Dispose();
+            }
+
             peerByConnectionID.Clear();
             peerByClientID.Clear();
             peers.Clear();

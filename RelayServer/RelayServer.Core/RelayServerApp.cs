@@ -17,6 +17,7 @@ using NetBanana.Replay;
 using NetBanana.Session;
 using NetBanana.Session.Events;
 using NetBanana.Transport;
+using NetBanana.Vault;
 
 namespace RelayServer.Core
 {
@@ -32,6 +33,7 @@ namespace RelayServer.Core
         private ChatModerator ChatModerator => ServiceProvider.Instance.GetService<ChatModerator>();
         private SessionController SessionController => ServiceProvider.Instance.GetService<SessionController>();
         private ReplayRecorder ReplayRecorder => ServiceProvider.Instance.GetService<ReplayRecorder>();
+        private CriticalVault CriticalVault => ServiceProvider.Instance.GetService<CriticalVault>();
 
         private readonly ServerLaunchArguments arguments;
         private readonly TransportKind transport;
@@ -69,6 +71,7 @@ namespace RelayServer.Core
             HandshakeProtocol.SetPolicy(new SessionHandshakePolicy(NetworkAuthorityMode.ClientAuthoritative));
             RelayForwarder.SetEnabled(true);
             ChatModerator.UseStorage(arguments);
+            CriticalVault.SetFolder(arguments.CriticalVaultFolder);
             SessionController.Configure(expectedPlayers, arguments.PlayerNames, arguments.ReconnectWindowSeconds, arguments.MatchEndGraceSeconds, arguments.MapID);
             EventBus.Subscribe<MatchFinishedEvent>(OnMatchFinished);
 

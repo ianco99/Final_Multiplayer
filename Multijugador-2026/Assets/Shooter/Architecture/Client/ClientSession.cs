@@ -12,6 +12,7 @@ namespace Shooter.Architecture.Client
     {
         private const string DOWNLOADS_FOLDER_NAME = "Downloads";
         private const string NETBANANA_FOLDER_NAME = "NetBanana";
+        private const string CRITICAL_VAULT_FOLDER_NAME = "CriticalVault";
 
         public bool IsPersistance => true;
 
@@ -50,6 +51,7 @@ namespace Shooter.Architecture.Client
         public string ReplayToWatchPath => replayToWatchPath;
         public string LastMessage => lastMessage;
         public string DownloadsFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), DOWNLOADS_FOLDER_NAME, NETBANANA_FOLDER_NAME);
+        public string CriticalVaultFolder => Path.Combine(DownloadsFolder, CRITICAL_VAULT_FOLDER_NAME);
 
         public ClientSession()
         {
