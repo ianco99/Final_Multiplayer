@@ -14,7 +14,6 @@ namespace NetBanana
         [BlueprintParameter("Client Timeout")] private float clientTimeout = 3f;
         [BlueprintParameter("Server Timeout")] private float serverTimeout = 5f;
         [BlueprintParameter("Sync Tick Rate")] private float syncTickRate = 30f;
-        [BlueprintParameter("Simple Refresh Seconds")] private float simpleRefreshSeconds = 1f;
         [BlueprintParameter("Important Give Up Seconds")] private float importantGiveUpSeconds = 10f;
         [BlueprintParameter("Server Connect Retry Seconds")] private float serverConnectRetrySeconds = 30f;
         [BlueprintParameter("Matchmaker Connect Seconds")] private float matchmakerConnectSeconds = 5f;
@@ -28,7 +27,6 @@ namespace NetBanana
         public float ClientTimeout => clientTimeout;
         public float ServerTimeout => serverTimeout;
         public float SyncTickRate => syncTickRate;
-        public float SimpleRefreshSeconds => simpleRefreshSeconds;
         public float ImportantGiveUpSeconds => importantGiveUpSeconds;
         public float ServerConnectRetrySeconds => serverConnectRetrySeconds;
         public float MatchmakerConnectSeconds => matchmakerConnectSeconds;

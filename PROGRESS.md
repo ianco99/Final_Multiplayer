@@ -145,6 +145,7 @@ Steam was rerun later the same day, once Steam was running (2/12 below). These c
 
 - If both players drop, only the first one can reconnect; if they come back, they win.
 - A spectator who joins during a client-authority pause may not see the missing player's unchanged values until they change again.
+- Since 2026-12-16, Simple and Sortable leaves are not re-sent. If the last update of a value is lost, the receiver keeps the old one until it changes again. Expected cases: in server authority, a lost `SetMove(0, 0)` keeps the player walking on the server until the next input; `isFireHeld` is Simple, so a lost or reordered release keeps the server firing until the next press; a lost increment of `fireSequence`, `jumpSequence` or `reloadSequence` (also Simple) loses that shot, jump or reload; a lost last `yaw`/`pitch` leaves the server's aim slightly off; a lost last position shows the opponent one tick off; `respawnSecondsLeft` (Simple, so also unordered) can show an old number.
 
 ## SyncLab results (28/11 run)
 
@@ -209,6 +210,7 @@ Steam was rerun later the same day, once Steam was running (2/12 below). These c
 - 2026-12-03 — Ian committed the work of 1/12 and 2/12 (`7596539`). `Acceptance.md`, this log and the explanation docs (`05`, `07`, `13`) brought up to date with it.
 - 2026-12-03 — Added `check-library.ps1`: it lists every shipped copy of `BaseDLL.dll` and compares it with the Unity plugin (exit code 1 if any differs). Ian rebuilt the builds and repacked `Release/staging`; all 15 copies match.
 - 2026-12-11 — RPCs are now an architectural message (the teacher approved it): one `RPC` packet (type 60) per call with the path `[rootID, rpcID]`, call id, caller, request or mirror, and type-tagged arguments. `RPCInvocationAssembler`, `RPC_SEGMENT` and `Simple RPC Seconds` are gone; a call whose caller is not its connection's client is dropped; `RPC` has its own keys and IVs. Protocol version 4, replay version 2. Unit 96/96 (seeds 1 and 42), `net-basic` UDP and TCP 13/13, `replay` 7/7, relay 5/5 + 5/5 (lab and `RelayServer.Udp`), gameplay `rules` 12/12, `opponent` 2/2, `spawn` 4/4 ×2, `hold` 8/8, `return` 7/7, matchmaker + relay 8/8 ×2, `mm-replays` 2/2. Unity builds not rebuilt.
+- 2026-12-16 — Removed the periodic re-send of Simple and Sortable leaves (`Simple Refresh Seconds`, `Node.LastSentTime`): they are sent once, when their hash changes. Ian's decision: losing a Simple or Sortable update is part of those flags. The input stays Sortable, to see in play which cases cause trouble (see Known limits). No wire format change. Unit 96/96, `net-basic` UDP 13/13. `BaseDLL.dll` not deployed, Unity builds not rebuilt.
 
 ## Needs Ian
 

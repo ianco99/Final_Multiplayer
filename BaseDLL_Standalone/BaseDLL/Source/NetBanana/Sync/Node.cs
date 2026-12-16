@@ -14,14 +14,12 @@ namespace NetBanana.Sync
         private bool isNull;
         private int count;
         private int[] dimensionLengths;
-        private float lastSentTime;
 
         public bool HasHash => hasHash;
         public int HashValue => hashValue;
         public bool HasNullState => hasNullState;
         public bool IsNull => isNull;
         public int Count => count;
-        public float LastSentTime => lastSentTime;
 
         public Node()
         {
@@ -41,11 +39,10 @@ namespace NetBanana.Sync
             return child;
         }
 
-        public void SetHash(int hashValue, float now)
+        public void SetHash(int hashValue)
         {
             hasHash = true;
             this.hashValue = hashValue;
-            lastSentTime = now;
         }
 
         public void SetNullState(bool isNull)

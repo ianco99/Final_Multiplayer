@@ -237,7 +237,7 @@ namespace NetBanana
 
             SessionController.Tick(deltaTime);
             ChatFileUploader.Tick();
-            SnapshotTaker.Push(now, deltaTime);
+            SnapshotTaker.Push(deltaTime);
             ResendPending();
         }
 

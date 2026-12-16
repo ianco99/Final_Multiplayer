@@ -34,7 +34,7 @@ Walks a root's cached fields. For each leaf it computes a hash and compares it w
 
 ## Flags
 
-A leaf's effective flags are the OR of its own `[Net]` flags and every ancestor's, and the strongest tier wins (Critical > Important-Sortable > Important > Sortable > Simple); `Encrypted` stays if anyone set it. `COUNT`, `NULL` and `DIMENSION` always ride the Important-Sortable stream, and Important leaves under a structural change are promoted to it, because a resize must never overtake the elements it governs. Simple leaves are re-sent every `Simple Refresh Seconds` so a lost last update still converges.
+A leaf's effective flags are the OR of its own `[Net]` flags and every ancestor's, and the strongest tier wins (Critical > Important-Sortable > Important > Sortable > Simple); `Encrypted` stays if anyone set it. `COUNT`, `NULL` and `DIMENSION` always ride the Important-Sortable stream, and Important leaves under a structural change are promoted to it, because a resize must never overtake the elements it governs. Simple and Sortable leaves are sent once, when their hash changes, and never again: if the last update is lost, the receiver keeps the previous value until the field changes again.
 
 The case that forces this (A3.1 in the plan): `[a,b,c]` → `RemoveRange(1,2)` sends COUNT=1; next tick `Add(x), Add(y)` sends COUNT=3, x, y. If COUNT=1 is lost and resent late on its own stream, the receiver ends with `[a, x, y]` cut back to `[a]`, or `[a, null, null]`. One ordered stream per connection makes it end as `[a, x, y]`. `shapes` checks exactly this.
 

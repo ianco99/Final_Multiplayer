@@ -123,7 +123,7 @@ public sealed class PlayerModel
 
 | Flag | Meaning |
 |---|---|
-| `Simple` | sent once, may be lost (and refreshed periodically) |
+| `Simple` | sent once, may be lost |
 | `Sortable` | sent once, an older value never overwrites a newer one |
 | `Important` | resent until acknowledged |
 | `ImportantSortable` | resent until acknowledged, applied in order |

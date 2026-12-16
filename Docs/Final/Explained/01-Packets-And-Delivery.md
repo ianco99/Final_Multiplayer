@@ -1,6 +1,6 @@
 # Packets, checksums and delivery streams
 
-Files: `NetBanana/Packets/NetworkPacket.cs`, `PacketType.cs`, `PacketMetadata.cs`, `DeliveryTier.cs`, `DeliveryStream.cs`, `Delivery/DeliveryChannel.cs`, `Delivery/ReceiveWindow.cs`, `PacketSender.cs`, `PacketReceiver.cs`.
+Files: `NetBanana/Packets/NetworkPacket.cs`, `PacketType.cs`, `PacketMetadata.cs`, `DeliveryTier.cs`, `DeliveryStream.cs`, `Delivery/DeliveryChannel.cs`, `Delivery/IStreamChannel.cs`, `Delivery/SimpleChannel.cs`, `Delivery/ComplexChannel.cs`, `Delivery/ImportantChannel.cs`, `Delivery/ImportantSortableChannel.cs`, `Delivery/ReceiveWindow.cs`, `PacketSender.cs`, `PacketReceiver.cs`.
 
 ## Packet layout
 
@@ -27,7 +27,7 @@ On TCP (`TcpTransport.RequiresIntegrityCheck == false`) packets are serialized w
 
 ## Delivery streams
 
-Each connection (`Peer`) owns one `DeliveryChannel` with three independent `packetID` counters:
+Each connection (`Peer`) owns one `DeliveryChannel`, which routes every packet by `NetworkPacket.StreamOf` to one of three channels: `SimpleChannel`, `ImportantChannel` and `ImportantSortableChannel`. Each channel keeps its own `packetID` counter and its own receive state; the two reliable ones share the ack, resend and give-up handling through the base class `ComplexChannel`:
 
 | Stream | Tiers | Sender | Receiver |
 |---|---|---|---|

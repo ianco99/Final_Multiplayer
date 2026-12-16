@@ -315,7 +315,7 @@ public interface ITransport
 
 - **Resolution** (class notes): OR the flags from root to leaf; tier priority Critical > Important+Sortable > Important > Sortable > Simple; Encrypted kept if any node has it. The **resolved** tier goes on the wire. Add `Discardable = Simple` to the enum so the PDF word exists in code.
 - **Structural promotion:** `COUNT`, `NULL` and `DIMENSION` messages always use the ordered channel; reliable leaves whose path crosses a reference or a collection are promoted to Important+Sortable. Without this, the A3.1 case below corrupts replicas permanently.
-- **Periodic refresh:** unreliable leaves are re-sent every `Unreliable Refresh Seconds` so a lost last update (a player who stopped moving) converges.
+- **No periodic refresh** (Ian, 2026-12-16): unreliable leaves are sent once, when they change. A lost last update (a player who stopped moving) stays until the value changes again; that is what Simple and Sortable mean. Until 2026-12-16 they were re-sent every `Simple Refresh Seconds`.
 - **Checksum:** §2.14. Encryption seeds travel in clear inside the handshake: this is obfuscation as taught in class — say so at the defence.
 
 A3.1, the case that forces ordered structure: sender list `[a,b,c]` → `RemoveRange(1,2)` sends `COUNT=1` (int #7); next tick `Add("x"), Add("y")` sends `COUNT=3` (int #8), `"x"` (string #20), `"y"` (string #21); int #7 is lost and resent. With per-type streams the receiver ends with `[a, null, null]` while every sender hash says "in sync". With one ordered sequence per connection it ends with `[a, x, y]`.
@@ -846,7 +846,7 @@ Two client builds on one PC (ParrelSync stays out of the graded repo); matchmake
 | How does the replay work? | recorders on clients and servers; `ReplayPlayer` re-applies writes and mirrors only |
 | How is a ban permanent? | `BanRegistry` (file/DB) checked by the matchmaker at handshake |
 | Is the encryption secure? | obfuscation as taught: per-connection seed sent in clear in the handshake |
-| Known limits? | hash collisions; unreliable leaves converge through periodic refresh |
+| Known limits? | hash collisions; a lost last Simple or Sortable update stays until the value changes again |
 
 ---
 

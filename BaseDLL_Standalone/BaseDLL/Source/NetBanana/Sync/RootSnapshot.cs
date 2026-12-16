@@ -18,8 +18,6 @@ namespace NetBanana.Sync
         private readonly List<uint> path;
         private readonly HashSet<object> visitedReferences;
         private List<ReplicationMessage> output;
-        private float now;
-        private float refreshSeconds;
 
         public RootSnapshot()
         {
@@ -27,9 +25,9 @@ namespace NetBanana.Sync
             visitedReferences = new HashSet<object>(new ReferenceComparer());
         }
 
-        public void Diff(uint rootID, object root, Node rootNode, float now, float refreshSeconds, List<ReplicationMessage> output)
+        public void Diff(uint rootID, object root, Node rootNode, List<ReplicationMessage> output)
         {
-            Begin(output, now, refreshSeconds);
+            Begin(output);
             path.Add(rootID);
             visitedReferences.Add(root);
             WalkComposite(root, root.GetType(), rootNode, PacketMetadata.None, false);
@@ -38,14 +36,12 @@ namespace NetBanana.Sync
 
         public void CollectFullState(uint rootID, object root, List<ReplicationMessage> output)
         {
-            Diff(rootID, root, new Node(), 0f, 0f, output);
+            Diff(rootID, root, new Node(), output);
         }
 
-        private void Begin(List<ReplicationMessage> output, float now, float refreshSeconds)
+        private void Begin(List<ReplicationMessage> output)
         {
             this.output = output;
-            this.now = now;
-            this.refreshSeconds = refreshSeconds;
             path.Clear();
             visitedReferences.Clear();
         }
@@ -233,14 +229,11 @@ namespace NetBanana.Sync
         private void EmitLeafIfChanged(object value, Type declaredType, Node node, PacketMetadata metadata, bool isUnderStructure)
         {
             int hash = value == null ? NULL_STRING_HASH : value.GetHashCode();
-            DeliveryTier tier = NetworkPacket.ResolveTier(metadata);
-            bool isSimpleStream = tier == DeliveryTier.Simple || tier == DeliveryTier.Sortable;
-            bool isRefreshDue = isSimpleStream && refreshSeconds > 0f && now - node.LastSentTime >= refreshSeconds;
 
-            if (node.HasHash && node.HashValue == hash && !isRefreshDue)
+            if (node.HasHash && node.HashValue == hash)
                 return;
 
-            node.SetHash(hash, now);
+            node.SetHash(hash);
             output.Add(new ReplicationMessage(path.ToArray(), value, declaredType, LeafMetadata(metadata, isUnderStructure), 0));
         }
 

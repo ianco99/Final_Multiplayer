@@ -109,7 +109,7 @@ namespace SyncLab.Suites
         private int Sync(ShapeRoot sender, ShapeRoot receiver, Node senderNode)
         {
             messages.Clear();
-            rootSnapshot.Diff(ROOT_ID, sender, senderNode, 0f, 0f, messages);
+            rootSnapshot.Diff(ROOT_ID, sender, senderNode, messages);
             ApplyMessages(receiver);
             return messages.Count;
         }

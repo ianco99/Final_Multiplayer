@@ -9,9 +9,7 @@ namespace NetBanana.Packets
 
         private const uint CRC_POLYNOMIAL = 0xEDB88320;
         private const uint CRC_SEED = 0xFFFFFFFF;
-        private const int ROTATION_BITS = 5;
         private const int BITS_PER_BYTE = 8;
-        private const int UINT_BITS = 32;
 
         private readonly bool isEncrypted;
         private readonly PacketType packetType;
@@ -76,7 +74,7 @@ namespace NetBanana.Packets
             WriteInt(data, offset, (int)firstChecksum);
             offset += sizeof(uint);
 
-            uint secondChecksum = ComputeRotationChecksum(data, offset);
+            uint secondChecksum = ComputeShiftChecksum(data, offset);
             WriteInt(data, offset, (int)secondChecksum);
 
             return data;
@@ -100,7 +98,7 @@ namespace NetBanana.Packets
                 if (ComputeCrcChecksum(data, payloadEnd) != firstChecksum)
                     return false;
 
-                if (ComputeRotationChecksum(data, payloadEnd + sizeof(uint)) != secondChecksum)
+                if (ComputeShiftChecksum(data, payloadEnd + sizeof(uint)) != secondChecksum)
                     return false;
             }
 
@@ -187,6 +185,7 @@ namespace NetBanana.Packets
             return metadata;
         }
 
+        //https://en.wikipedia.org/wiki/Computation_of_cyclic_redundancy_checks#CRC-32_example
         private static uint ComputeCrcChecksum(byte[] data, int length)
         {
             uint crc = CRC_SEED;
@@ -207,16 +206,34 @@ namespace NetBanana.Packets
             return ~crc;
         }
 
-        private static uint ComputeRotationChecksum(byte[] data, int length)
+        private static uint ComputeShiftChecksum(byte[] data, int length)
         {
-            uint checksum = 0;
+            byte[] checksumBytes = new byte[sizeof(uint)];
+            int index = 0;
 
             for (int i = 0; i < length; i++)
             {
-                checksum = ((checksum << ROTATION_BITS) | (checksum >> (UINT_BITS - ROTATION_BITS))) ^ data[i];
+                if (index >= checksumBytes.Length)
+                {
+                    index = 0;
+                    checksumBytes[index] <<= data[i];
+                    checksumBytes[index] <<= data[i];
+                }
+
+                checksumBytes[index] ^= data[i];
+                checksumBytes[index] <<= data[i];
+                checksumBytes[index] |= data[i];
+
+                checksumBytes[index] <<= data[i];
+                checksumBytes[index] <<= data[i];
+                checksumBytes[index] <<= data[i];
+
+                checksumBytes[index] ^= data[i];
+
+                index++;
             }
 
-            return checksum;
+            return (uint)ReadInt(checksumBytes, 0);
         }
 
         private static void WriteInt(byte[] data, int offset, int value)

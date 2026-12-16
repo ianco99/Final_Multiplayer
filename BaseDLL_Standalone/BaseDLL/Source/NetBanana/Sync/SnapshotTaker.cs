@@ -125,7 +125,7 @@ namespace NetBanana.Sync
             ExpirePending(now);
         }
 
-        public void Push(float now, float deltaTime)
+        public void Push(float deltaTime)
         {
             secondsSinceSync += deltaTime;
             float syncInterval = 1f / NetworkService.Settings.SyncTickRate;
@@ -144,7 +144,7 @@ namespace NetBanana.Sync
 
                 SyncRoot syncRoot = rootByID[rootID];
                 outgoingMessagesBuffer.Clear();
-                rootSnapshot.Diff(rootID, syncRoot.instance, syncRoot.senderNode, now, NetworkService.Settings.SimpleRefreshSeconds, outgoingMessagesBuffer);
+                rootSnapshot.Diff(rootID, syncRoot.instance, syncRoot.senderNode, outgoingMessagesBuffer);
                 SendMessages(rootID, syncRoot, outgoingMessagesBuffer, null);
             }
         }
