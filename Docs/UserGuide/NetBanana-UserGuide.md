@@ -36,7 +36,7 @@ Both clients can play over UDP or Steam; the transport is chosen in the menu and
 - **Reconnect** returns you to a paused match after a crash or lost connection. Use the same player name. You have 120 s by default (`Reconnect Window`).
 - **Watch** plays a replay file (`.nbreplay`); paste its full path in the field.
 - **Replays** lists the replays the servers stored in the matchmaker's database; click one to download it to `Downloads\NetBanana` (its path is filled in for **Watch**).
-- **Chat files**: type a file path under the chat and press **Send file**. A png or jpg is shown in the chat as soon as it arrives. Every received file is listed above the chat with **Save**; images also have **View** (to show an earlier one again) and mp3 files have **Play**.
+- **Chat files**: type a file path under the chat and press **Send file**. A png or jpg is shown in the chat as soon as it arrives. Every received file is listed above the chat with **Save**; mp3 files also have **Play**.
 
 ## 3. Controls and rules
 

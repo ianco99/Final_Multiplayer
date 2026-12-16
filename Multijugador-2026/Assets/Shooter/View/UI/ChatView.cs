@@ -184,9 +184,7 @@ namespace Shooter.View.UI
             label.text = $"{senderName}: {fileName}";
             uiFactory.CreateButton(row, "Save", new Vector2(0.56f, 0.05f), new Vector2(0.77f, 0.95f), FONT_SIZE, () => SaveFile(senderClientID, transferID, fileName));
 
-            if (IsImage(fileName))
-                uiFactory.CreateButton(row, "View", new Vector2(0.78f, 0.05f), new Vector2(1f, 0.95f), FONT_SIZE, () => ShowImage(senderClientID, transferID));
-            else if (Path.GetExtension(fileName).ToLowerInvariant() == MP3_EXTENSION)
+            if (Path.GetExtension(fileName).ToLowerInvariant() == MP3_EXTENSION)
                 uiFactory.CreateButton(row, "Play", new Vector2(0.78f, 0.05f), new Vector2(1f, 0.95f), FONT_SIZE, () => PlayAudio(senderClientID, transferID, fileName));
 
             fileRows.Add(row.gameObject);
