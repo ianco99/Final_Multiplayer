@@ -115,3 +115,5 @@ Release/
 BaseDLL_Standalone/BaseDLL.sln
 Matchmaker/Matchmaker/Matchmaker.sln
 Server/Server/Server.sln
+.idea/
+/CLAUDE.md
