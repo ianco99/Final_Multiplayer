@@ -1,3 +1,5 @@
+using System.Collections;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using ianco99.ToolBox.Events;
 using ianco99.ToolBox.Services;
@@ -6,6 +8,7 @@ using NetBanana.Factory;
 using NetBanana.Packets;
 using NetBanana.RPC;
 using NetBanana.Sync;
+using Shooter.Architecture.Assets.Shooter.Architecture.Models;
 using Shooter.Architecture.Events;
 
 namespace Shooter.Architecture.Models
@@ -34,6 +37,7 @@ namespace Shooter.Architecture.Models
         [Net(12)] private string displayName = string.Empty;
         [Net(13)] private int spawnIndex;
         [Net(14)] private bool isInitialized;
+        [Net(15)] private A sasa = new BClasser();
         [Net(20, PacketMetadata.Critical)] private bool isDead;
         [Net(21, PacketMetadata.Critical)] private int killerClientID = NO_KILLER;
 
@@ -119,6 +123,7 @@ namespace Shooter.Architecture.Models
         [MethodImpl(MethodImplOptions.NoInlining)]
         public void ReceiveDamage(int amount, int attackerClientID)
         {
+            sasa = new AClasser();
             if (NetworkFactory.TryGetNetworkID(this, out uint networkID))
                 EventBus.Raise<DamageRequestedEvent>(networkID, amount, attackerClientID, NetworkAuthority.InvokingClientID);
         }

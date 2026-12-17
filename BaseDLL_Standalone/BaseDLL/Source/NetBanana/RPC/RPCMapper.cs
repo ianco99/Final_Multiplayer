@@ -65,6 +65,7 @@ namespace NetBanana.RPC
 
         public bool OnLocalInvocation(object instance, MethodBase method, object[] arguments)
         {
+            //Invocacion pendiente
             if (hasPendingToken && ReferenceEquals(pendingToken.instance, instance) && pendingToken.method == method)
             {
                 InvocationToken token = pendingToken;
@@ -76,17 +77,21 @@ namespace NetBanana.RPC
                 return true;
             }
 
+            //No conectado
             if (!NetworkService.IsRunning || !NetworkFactory.TryGetNetworkID(instance, out uint rootID))
                 return true;
 
+            //No tiene FieldInfo mappeado
             if (!NetMethodsCache.TryGetRPC(instance.GetType(), method, out RPCData rpc))
                 return true;
 
             PeerRole localRole = NetworkAuthority.LocalRole;
 
+            //soy replay
             if (localRole == PeerRole.ReplayViewer)
                 return false;
 
+            //Soy autoridad
             if (NetworkAuthority.IsLocalAuthority(rootID))
             {
                 if (rpc.Target == RPCTarget.Everyone)
@@ -189,12 +194,14 @@ namespace NetBanana.RPC
 
         private void Dispatch(RPCCall call)
         {
+            //el modelo existe
             if (!NetworkFactory.TryGetModel(call.RootID, out object instance))
             {
                 NetBananaConsole.Warning($"RPC {call.RPCID} for unknown root {call.RootID} dropped");
                 return;
             }
 
+            //Existe el rpc
             if (!NetMethodsCache.TryGetRPC(instance.GetType(), call.RPCID, out RPCData rpc))
             {
                 NetBananaConsole.Warning($"{instance.GetType().Name} has no RPC {call.RPCID}");

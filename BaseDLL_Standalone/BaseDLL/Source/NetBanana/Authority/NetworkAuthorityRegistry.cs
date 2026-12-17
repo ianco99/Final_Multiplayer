@@ -98,9 +98,11 @@ namespace NetBanana.Authority
 
         public bool IsLocalAuthority(uint rootID)
         {
+            //Spectador o replay
             if (localRole == PeerRole.Spectator || localRole == PeerRole.ReplayViewer)
                 return false;
 
+            //reconectando
             if (!isServer && restoringClientID != NO_CLIENT_ID && restoringClientID == localClientID)
                 return false;
 
