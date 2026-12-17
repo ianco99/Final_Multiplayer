@@ -34,7 +34,8 @@ namespace NetBanana.Sync
             }
         }
         public bool IsStructural => path.Length > 1 && (path[path.Length - 1] == SyncPath.NULL_SEGMENT ||
-            path[path.Length - 1] == SyncPath.COUNT_SEGMENT || (path.Length > 2 && path[path.Length - 2] == SyncPath.DIMENSION_SEGMENT));
+            path[path.Length - 1] == SyncPath.COUNT_SEGMENT || path[path.Length - 1] == SyncPath.TYPE_SEGMENT ||
+            (path.Length > 2 && path[path.Length - 2] == SyncPath.DIMENSION_SEGMENT));
 
         public ReplicationMessage(uint[] path, object value, Type valueType, PacketMetadata metadata, int authorClientID)
         {

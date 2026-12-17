@@ -39,11 +39,17 @@ namespace NetBanana.Sync
             if (segment == SyncPath.NULL_SEGMENT && index == path.Length - 1)
                 return ApplyNullState(current, declaredType, (bool)incomingValue);
 
+            if (segment == SyncPath.TYPE_SEGMENT && index == path.Length - 1)
+                return ApplyConcreteType(current, declaredType, kind, incomingValue as string);
+
             if (kind == NetValueKind.Primitive || kind == NetValueKind.Unsupported)
             {
                 NetBananaConsole.Warning($"Path continues below a {declaredType.Name} value; message ignored");
                 return current;
             }
+
+            if (kind == NetValueKind.Polymorphic)
+                return ApplyToPolymorphic(current, declaredType, path, index, incomingValue);
 
             if (current == null)
                 current = NetFieldsCache.CreateInstance(declaredType);
@@ -92,7 +98,41 @@ namespace NetBanana.Sync
             if (isNull)
                 return null;
 
+            if (NetFieldsCache.GetKind(declaredType) == NetValueKind.Polymorphic)
+                return current;
+
             return current ?? NetFieldsCache.CreateInstance(declaredType);
+        }
+
+        private object ApplyConcreteType(object current, Type declaredType, NetValueKind kind, string typeKey)
+        {
+            if (kind != NetValueKind.Polymorphic)
+            {
+                NetBananaConsole.Warning($"A concrete type arrived for {declaredType.Name}, which is not polymorphic; message ignored");
+                return current;
+            }
+
+            if (!NetFieldsCache.TryResolveImplementation(declaredType, typeKey, out Type concreteType))
+            {
+                NetBananaConsole.Warning($"{typeKey} is not a network implementation of {declaredType.Name}; message ignored");
+                return current;
+            }
+
+            if (current != null && current.GetType() == concreteType)
+                return current;
+
+            return NetFieldsCache.CreateInstance(concreteType);
+        }
+
+        private object ApplyToPolymorphic(object current, Type polymorphicType, uint[] path, int index, object incomingValue)
+        {
+            if (current == null)
+            {
+                NetBananaConsole.Warning($"{polymorphicType.Name} has no concrete type yet; message ignored");
+                return null;
+            }
+
+            return ApplyToComposite(current, current.GetType(), path, index, incomingValue);
         }
 
         private object ApplyToComposite(object composite, Type declaredType, uint[] path, int index, object incomingValue)
