@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace NetBanana.Sync
@@ -12,6 +13,8 @@ namespace NetBanana.Sync
         private int hashValue;
         private bool hasNullState;
         private bool isNull;
+        private bool hasConcreteType;
+        private Type concreteType;
         private int count;
         private int[] dimensionLengths;
 
@@ -19,6 +22,8 @@ namespace NetBanana.Sync
         public int HashValue => hashValue;
         public bool HasNullState => hasNullState;
         public bool IsNull => isNull;
+        public bool HasConcreteType => hasConcreteType;
+        public Type ConcreteType => concreteType;
         public int Count => count;
 
         public Node()
@@ -50,8 +55,22 @@ namespace NetBanana.Sync
             hasNullState = true;
             this.isNull = isNull;
 
-            if (isNull)
-                ClearChildren();
+            if (!isNull)
+                return;
+
+            hasConcreteType = false;
+            concreteType = null;
+            ClearChildren();
+        }
+
+        public void SetConcreteType(Type concreteType)
+        {
+            if (hasConcreteType && this.concreteType == concreteType)
+                return;
+
+            hasConcreteType = true;
+            this.concreteType = concreteType;
+            ClearChildren();
         }
 
         public void SetCount(int count)

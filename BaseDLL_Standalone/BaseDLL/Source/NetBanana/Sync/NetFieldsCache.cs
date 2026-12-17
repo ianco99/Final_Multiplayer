@@ -25,6 +25,7 @@ namespace NetBanana.Sync
         private readonly Dictionary<Type, NetValueKind> kindByType;
         private readonly Dictionary<Type, MethodInfo> clearMethodByType;
         private readonly Dictionary<Type, MethodInfo> addMethodByType;
+        private readonly Dictionary<Type, Dictionary<string, Type>> implementationByTypeKeyByPolymorphicType;
         private readonly HashSet<Type> validatedTypes;
         private readonly object cacheLock;
 
@@ -35,6 +36,7 @@ namespace NetBanana.Sync
             kindByType = new Dictionary<Type, NetValueKind>();
             clearMethodByType = new Dictionary<Type, MethodInfo>();
             addMethodByType = new Dictionary<Type, MethodInfo>();
+            implementationByTypeKeyByPolymorphicType = new Dictionary<Type, Dictionary<string, Type>>();
             validatedTypes = new HashSet<Type>();
             cacheLock = new object();
         }
@@ -95,6 +97,24 @@ namespace NetBanana.Sync
 
         public Type GetDictionaryKeyType(Type dictionaryType) => dictionaryType.GetGenericArguments()[0];
         public Type GetDictionaryValueType(Type dictionaryType) => dictionaryType.GetGenericArguments()[1];
+
+        public string TypeKeyOf(Type concreteType) => concreteType.FullName;
+
+        public bool TryResolveImplementation(Type polymorphicType, string typeKey, out Type concreteType)
+        {
+            if (typeKey == null)
+            {
+                concreteType = null;
+                return false;
+            }
+
+            return GetImplementations(polymorphicType).TryGetValue(typeKey, out concreteType);
+        }
+
+        public bool IsImplementationOf(Type polymorphicType, Type concreteType)
+        {
+            return GetImplementations(polymorphicType).TryGetValue(TypeKeyOf(concreteType), out Type knownType) && knownType == concreteType;
+        }
 
         public void Validate(Type rootType)
         {
@@ -197,10 +217,41 @@ namespace NetBanana.Sync
                 return NetValueKind.Unsupported;
             }
 
-            if (type.IsInterface || type.IsAbstract || type.IsPointer || type == typeof(object) || typeof(Delegate).IsAssignableFrom(type))
+            if (type.IsPointer || type == typeof(object) || typeof(Delegate).IsAssignableFrom(type))
                 return NetValueKind.Unsupported;
 
+            if (type.IsInterface || type.IsAbstract)
+                return type.Assembly == typeof(object).Assembly ? NetValueKind.Unsupported : NetValueKind.Polymorphic;
+
             return NetValueKind.Composite;
+        }
+
+        private Dictionary<string, Type> GetImplementations(Type polymorphicType)
+        {
+            lock (cacheLock)
+            {
+                if (implementationByTypeKeyByPolymorphicType.TryGetValue(polymorphicType, out Dictionary<string, Type> cachedImplementations))
+                    return cachedImplementations;
+
+                Dictionary<string, Type> implementationByTypeKey = new Dictionary<string, Type>();
+                Type[] candidateTypes = polymorphicType.Assembly.GetTypes();
+
+                for (int i = 0; i < candidateTypes.Length; i++)
+                {
+                    Type candidateType = candidateTypes[i];
+
+                    if (candidateType.IsInterface || candidateType.IsAbstract || candidateType.ContainsGenericParameters)
+                        continue;
+
+                    if (!polymorphicType.IsAssignableFrom(candidateType))
+                        continue;
+
+                    implementationByTypeKey.Add(TypeKeyOf(candidateType), candidateType);
+                }
+
+                implementationByTypeKeyByPolymorphicType.Add(polymorphicType, implementationByTypeKey);
+                return implementationByTypeKey;
+            }
         }
 
         private List<NetField> ScanFields(Type type)
@@ -248,6 +299,12 @@ namespace NetBanana.Sync
             if (kind == NetValueKind.Unsupported)
                 throw new UnsupportedNetworkTypeException($"{location} has unsupported network type {type.Name}");
 
+            if (kind == NetValueKind.Polymorphic)
+            {
+                ValidateImplementations(type, location, compositeChain);
+                return;
+            }
+
             if (kind == NetValueKind.Array || kind == NetValueKind.List || kind == NetValueKind.Queue || kind == NetValueKind.Stack)
             {
                 ValidateType(GetElementType(type), location + "[]", compositeChain);
@@ -292,6 +349,19 @@ namespace NetBanana.Sync
             lock (cacheLock)
             {
                 validatedTypes.Add(type);
+            }
+        }
+
+        private void ValidateImplementations(Type polymorphicType, string location, List<Type> compositeChain)
+        {
+            Dictionary<string, Type> implementationByTypeKey = GetImplementations(polymorphicType);
+
+            if (implementationByTypeKey.Count == 0)
+                throw new UnsupportedNetworkTypeException($"{location} is {polymorphicType.Name}, which has no concrete implementation in {polymorphicType.Assembly.GetName().Name}");
+
+            foreach (Type implementationType in implementationByTypeKey.Values)
+            {
+                ValidateType(implementationType, $"{location}<{implementationType.Name}>", compositeChain);
             }
         }
 

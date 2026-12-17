@@ -10,5 +10,6 @@ namespace NetBanana.Sync
         Queue,
         Stack,
         Dictionary,
+        Polymorphic,
     }
 }

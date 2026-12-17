@@ -99,6 +99,12 @@ namespace NetBanana.Sync
                 }
             }
 
+            if (kind == NetValueKind.Polymorphic)
+            {
+                WalkPolymorphic(value, declaredType, node, metadata);
+                return;
+            }
+
             if (kind == NetValueKind.Composite)
             {
                 WalkComposite(value, declaredType, node, metadata, isUnderStructure || !declaredType.IsValueType);
@@ -118,6 +124,25 @@ namespace NetBanana.Sync
             }
 
             WalkSequence(value, declaredType, node, metadata);
+        }
+
+        private void WalkPolymorphic(object value, Type polymorphicType, Node node, PacketMetadata metadata)
+        {
+            Type concreteType = value.GetType();
+
+            if (!NetFieldsCache.IsImplementationOf(polymorphicType, concreteType))
+            {
+                NetBananaConsole.Error($"{concreteType.Name} is not a network implementation of {polymorphicType.Name}; skipped while syncing");
+                return;
+            }
+
+            if (!node.HasConcreteType || node.ConcreteType != concreteType)
+            {
+                EmitStructural(SyncPath.TYPE_SEGMENT, NetFieldsCache.TypeKeyOf(concreteType), typeof(string), metadata);
+                node.SetConcreteType(concreteType);
+            }
+
+            WalkComposite(value, concreteType, node, StructuralMetadata(metadata), true);
         }
 
         private void WalkSequence(object sequence, Type declaredType, Node node, PacketMetadata metadata)
